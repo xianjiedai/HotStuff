@@ -80,6 +80,7 @@ type Configuration struct {
 	// Default: 5s.
 	PaxosProposerRetry time.Duration
 
+	// Contains all necessary configuration for hotstuff
 	HotstuffConfiguration HotstuffConfiguration
 }
 
