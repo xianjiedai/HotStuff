@@ -16,6 +16,8 @@ type Replica struct {
 	ID types.ID
 	// PublicKey returns the replica's public key.
 	PublicKey types.PublicKey
+	// Metadata returns the connection metadata sent by this replica.
+	Metadata map[string]string
 }
 
 

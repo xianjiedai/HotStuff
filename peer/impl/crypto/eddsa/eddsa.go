@@ -5,15 +5,13 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 
-	"github.com/relab/hotstuff"
-	"github.com/relab/hotstuff/crypto"
-	"github.com/relab/hotstuff/logging"
-	"github.com/relab/hotstuff/modules"
+	"github.com/rs/zerolog"
+	"go.dedis.ch/cs438/peer"
+	"go.dedis.ch/cs438/peer/impl/crypto"
+	"go.dedis.ch/cs438/peer/impl/modules"
+	"go.dedis.ch/cs438/types"
 )
 
-func init() {
-	modules.RegisterModule("eddsa", New)
-}
 
 const (
 	// PrivateKeyFileType is the PEM type for a private key.
@@ -23,25 +21,25 @@ const (
 )
 
 var (
-	_ hotstuff.QuorumSignature = (*crypto.Multi[*Signature])(nil)
-	_ hotstuff.IDSet           = (*crypto.Multi[*Signature])(nil)
+	_ types.QuorumSignature = (*crypto.Multi[*Signature])(nil)
+	_ types.IDSet           = (*crypto.Multi[*Signature])(nil)
 	_ crypto.Signature         = (*Signature)(nil)
 )
 
 // Signature is an EDDSA signature.
 type Signature struct {
-	signer hotstuff.ID
+	signer types.ID
 	sign   []byte
 }
 
 // RestoreSignature restores an existing signature.
 // It should not be used to create new signatures, use Sign instead.
-func RestoreSignature(sign []byte, signer hotstuff.ID) *Signature {
+func RestoreSignature(sign []byte, signer types.ID) *Signature {
 	return &Signature{signer, sign}
 }
 
 // Signer returns the ID of the replica that generated the signature.
-func (sig Signature) Signer() hotstuff.ID {
+func (sig Signature) Signer() types.ID {
 	return sig.signer
 }
 
@@ -53,9 +51,8 @@ func (sig Signature) ToBytes() []byte {
 }
 
 type eddsaBase struct {
-	configuration modules.Configuration
-	logger        logging.Logger
-	opts          *modules.Options
+	configuration peer.HotstuffConfiguration
+	logger        zerolog.Logger
 }
 
 // New returns a new instance of the EDDSA CryptoBase implementation.
@@ -63,29 +60,20 @@ func New() modules.CryptoBase {
 	return &eddsaBase{}
 }
 
-// InitModule gives the module a reference to the Core object.
-// It also allows the module to set module options using the OptionsBuilder.
-func (ed *eddsaBase) InitModule(mods *modules.Core) {
-	mods.Get(
-		&ed.configuration,
-		&ed.logger,
-		&ed.opts,
-	)
-}
 
 func (ed *eddsaBase) privateKey() ed25519.PrivateKey {
-	return ed.opts.PrivateKey().(ed25519.PrivateKey)
+	return ed.configuration.PrivateKey.(ed25519.PrivateKey)
 }
 
 // Sign creates a cryptographic signature of the given message.
-func (ed *eddsaBase) Sign(message []byte) (signature hotstuff.QuorumSignature, err error) {
+func (ed *eddsaBase) Sign(message []byte) (signature types.QuorumSignature, err error) {
 	sign := ed25519.Sign(ed.privateKey(), message)
-	eddsaSign := &Signature{signer: ed.opts.ID(), sign: sign}
-	return crypto.Multi[*Signature]{ed.opts.ID(): eddsaSign}, nil
+	eddsaSign := &Signature{signer: ed.configuration.ID, sign: sign}
+	return crypto.Multi[*Signature]{ed.configuration.ID: eddsaSign}, nil
 }
 
 // Combine combines multiple signatures into a single signature.
-func (ed *eddsaBase) Combine(signatures ...hotstuff.QuorumSignature) (hotstuff.QuorumSignature, error) {
+func (ed *eddsaBase) Combine(signatures ...types.QuorumSignature) (types.QuorumSignature, error) {
 	if len(signatures) < 2 {
 		return nil, crypto.ErrCombineMultiple
 	}
@@ -100,17 +88,17 @@ func (ed *eddsaBase) Combine(signatures ...hotstuff.QuorumSignature) (hotstuff.Q
 				ts[id] = s
 			}
 		} else {
-			ed.logger.Panicf("cannot combine signature of incompatible type %T (expected %T)", sig1, sig2)
+			ed.logger.Panic().Msgf("cannot combine signature of incompatible type %T (expected %T)", sig1, sig2)
 		}
 	}
 	return ts, nil
 }
 
 // Verify verifies the given quorum signature against the message.
-func (ed *eddsaBase) Verify(signature hotstuff.QuorumSignature, message []byte) bool {
+func (ed *eddsaBase) Verify(signature types.QuorumSignature, message []byte) bool {
 	s, ok := signature.(crypto.Multi[*Signature])
 	if !ok {
-		ed.logger.Panicf("cannot verify signature of incompatible type %T (expected %T)", signature, s)
+		ed.logger.Panic().Msgf("cannot verify signature of incompatible type %T (expected %T)", signature, s)
 	}
 	n := signature.Participants().Len()
 	if n == 0 {
@@ -133,10 +121,10 @@ func (ed *eddsaBase) Verify(signature hotstuff.QuorumSignature, message []byte) 
 }
 
 // BatchVerify verifies the given quorum signature against the batch of messages.
-func (ed *eddsaBase) BatchVerify(signature hotstuff.QuorumSignature, batch map[hotstuff.ID][]byte) bool {
+func (ed *eddsaBase) BatchVerify(signature types.QuorumSignature, batch map[types.ID][]byte) bool {
 	s, ok := signature.(crypto.Multi[*Signature])
 	if !ok {
-		ed.logger.Panicf("cannot verify signature of incompatible type %T (expected %T)", signature, s)
+		ed.logger.Panic().Msgf("cannot verify signature of incompatible type %T (expected %T)", signature, s)
 	}
 	n := signature.Participants().Len()
 	if n == 0 {
@@ -144,7 +132,7 @@ func (ed *eddsaBase) BatchVerify(signature hotstuff.QuorumSignature, batch map[h
 	}
 
 	results := make(chan bool, n)
-	set := make(map[hotstuff.Hash]struct{})
+	set := make(map[types.Hash]struct{})
 	for id, sig := range s {
 		message, ok := batch[id]
 		if !ok {
@@ -168,11 +156,11 @@ func (ed *eddsaBase) BatchVerify(signature hotstuff.QuorumSignature, batch map[h
 }
 
 func (ed *eddsaBase) verifySingle(sig *Signature, message []byte) bool {
-	replica, ok := ed.configuration.Replica(sig.Signer())
+	replica, ok := ed.configuration.Replicas[sig.Signer()]
 	if !ok {
-		ed.logger.Warnf("eddsaBase: got signature from replica whose ID (%d) was not in the config.", sig.Signer())
+		ed.logger.Warn().Msgf("eddsaBase: got signature from replica whose ID (%d) was not in the config.", sig.Signer())
 		return false
 	}
-	pk := replica.PublicKey().(ed25519.PublicKey)
+	pk := replica.PublicKey.(ed25519.PublicKey)
 	return ed25519.Verify(pk, message, sig.sign)
 }
