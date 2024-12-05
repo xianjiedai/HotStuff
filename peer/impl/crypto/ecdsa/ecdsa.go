@@ -8,15 +8,13 @@ import (
 	"fmt"
 	"math/big"
 
-	"github.com/relab/hotstuff"
-	"github.com/relab/hotstuff/crypto"
-	"github.com/relab/hotstuff/logging"
-	"github.com/relab/hotstuff/modules"
+	"github.com/rs/zerolog"
+	"go.dedis.ch/cs438/peer"
+	"go.dedis.ch/cs438/peer/impl/crypto"
+	"go.dedis.ch/cs438/types"
 )
 
-func init() {
-	modules.RegisterModule("ecdsa", New)
-}
+
 
 const (
 	// PrivateKeyFileType is the PEM type for a private key.
@@ -26,25 +24,25 @@ const (
 )
 
 var (
-	_ hotstuff.QuorumSignature = (*crypto.Multi[*Signature])(nil)
-	_ hotstuff.IDSet           = (*crypto.Multi[*Signature])(nil)
+	_ types.QuorumSignature = (*crypto.Multi[*Signature])(nil)
+	_ types.IDSet           = (*crypto.Multi[*Signature])(nil)
 	_ crypto.Signature         = (*Signature)(nil)
 )
 
 // Signature is an ECDSA signature.
 type Signature struct {
 	r, s   *big.Int
-	signer hotstuff.ID
+	signer types.ID
 }
 
 // RestoreSignature restores an existing signature.
 // It should not be used to create new signatures, use Sign instead.
-func RestoreSignature(r, s *big.Int, signer hotstuff.ID) *Signature {
+func RestoreSignature(r, s *big.Int, signer types.ID) *Signature {
 	return &Signature{r, s, signer}
 }
 
 // Signer returns the ID of the replica that generated the signature.
-func (sig Signature) Signer() hotstuff.ID {
+func (sig Signature) Signer() types.ID {
 	return sig.signer
 }
 
@@ -67,46 +65,32 @@ func (sig Signature) ToBytes() []byte {
 }
 
 type ecdsaBase struct {
-	configuration modules.Configuration
-	logger        logging.Logger
-	opts          *modules.Options
+	configuration peer.HotstuffConfiguration
+	logger        zerolog.Logger
 }
 
-// New returns a new instance of the ECDSA CryptoBase implementation.
-func New() modules.CryptoBase {
-	return &ecdsaBase{}
-}
 
-// InitModule gives the module a reference to the Core object.
-// It also allows the module to set module options using the OptionsBuilder.
-func (ec *ecdsaBase) InitModule(mods *modules.Core) {
-	mods.Get(
-		&ec.configuration,
-		&ec.logger,
-		&ec.opts,
-	)
-}
 
 func (ec *ecdsaBase) privateKey() *ecdsa.PrivateKey {
-	return ec.opts.PrivateKey().(*ecdsa.PrivateKey)
+	return ec.configuration.PrivateKey.(*ecdsa.PrivateKey)
 }
 
 // Sign creates a cryptographic signature of the given message.
-func (ec *ecdsaBase) Sign(message []byte) (signature hotstuff.QuorumSignature, err error) {
+func (ec *ecdsaBase) Sign(message []byte) (signature types.QuorumSignature, err error) {
 	hash := sha256.Sum256(message)
 	r, s, err := ecdsa.Sign(rand.Reader, ec.privateKey(), hash[:])
 	if err != nil {
 		return nil, fmt.Errorf("ecdsa: sign failed: %w", err)
 	}
-	return crypto.Multi[*Signature]{ec.opts.ID(): &Signature{
+	return crypto.Multi[*Signature]{ec.configuration.ID: &Signature{
 		r:      r,
 		s:      s,
-		signer: ec.opts.ID(),
+		signer: ec.configuration.ID,
 	}}, nil
 }
 
 // Combine combines multiple signatures into a single signature.
-func (ec *ecdsaBase) Combine(signatures ...hotstuff.QuorumSignature) (hotstuff.QuorumSignature, error) {
+func (ec *ecdsaBase) Combine(signatures ...types.QuorumSignature) (types.QuorumSignature, error) {
 	if len(signatures) < 2 {
 		return nil, crypto.ErrCombineMultiple
 	}
@@ -121,17 +105,17 @@ func (ec *ecdsaBase) Combine(signatures ...hotstuff.QuorumSignature) (hotstuff.Q
 				ts[id] = s
 			}
 		} else {
-			ec.logger.Panicf("cannot combine signature of incompatible type %T (expected %T)", sig1, sig2)
+			ec.logger.Panic().Msgf("cannot combine signature of incompatible type %T (expected %T)", sig1, sig2)
 		}
 	}
 	return ts, nil
 }
 
 // Verify verifies the given quorum signature against the message.
-func (ec *ecdsaBase) Verify(signature hotstuff.QuorumSignature, message []byte) bool {
+func (ec *ecdsaBase) Verify(signature types.QuorumSignature, message []byte) bool {
 	s, ok := signature.(crypto.Multi[*Signature])
 	if !ok {
-		ec.logger.Panicf("cannot verify signature of incompatible type %T (expected %T)", signature, s)
+		ec.logger.Panic().Msgf("cannot verify signature of incompatible type %T (expected %T)", signature, s)
 	}
 	n := signature.Participants().Len()
 	if n == 0 {
@@ -141,7 +125,7 @@ func (ec *ecdsaBase) Verify(signature hotstuff.QuorumSignature, message []byte) 
 	results := make(chan bool, n)
 	hash := sha256.Sum256(message)
 	for _, sig := range s {
-		go func(sig *Signature, hash hotstuff.Hash) {
+		go func(sig *Signature, hash types.Hash) {
 			results <- ec.verifySingle(sig, hash)
 		}(sig, hash)
 	}
@@ -155,10 +139,10 @@ func (ec *ecdsaBase) Verify(signature hotstuff.QuorumSignature, message []byte) 
 }
 
 // BatchVerify verifies the given quorum signature against the batch of messages.
-func (ec *ecdsaBase) BatchVerify(signature hotstuff.QuorumSignature, batch map[hotstuff.ID][]byte) bool {
+func (ec *ecdsaBase) BatchVerify(signature types.QuorumSignature, batch map[types.ID][]byte) bool {
 	s, ok := signature.(crypto.Multi[*Signature])
 	if !ok {
-		ec.logger.Panicf("cannot verify signature of incompatible type %T (expected %T)", signature, s)
+		ec.logger.Panic().Msgf("cannot verify signature of incompatible type %T (expected %T)", signature, s)
 	}
 	n := signature.Participants().Len()
 	if n == 0 {
@@ -166,7 +150,7 @@ func (ec *ecdsaBase) BatchVerify(signature hotstuff.QuorumSignature, batch map[h
 	}
 
 	results := make(chan bool, n)
-	set := make(map[hotstuff.Hash]struct{})
+	set := make(map[types.Hash]struct{})
 	for id, sig := range s {
 		message, ok := batch[id]
 		if !ok {
@@ -174,7 +158,7 @@ func (ec *ecdsaBase) BatchVerify(signature hotstuff.QuorumSignature, batch map[h
 		}
 		hash := sha256.Sum256(message)
 		set[hash] = struct{}{}
-		go func(sig *Signature, hash hotstuff.Hash) {
+		go func(sig *Signature, hash types.Hash) {
 			results <- ec.verifySingle(sig, hash)
 		}(sig, hash)
 	}
@@ -189,12 +173,12 @@ func (ec *ecdsaBase) BatchVerify(signature hotstuff.QuorumSignature, batch map[h
 	return valid && len(set) == len(batch)
 }
 
-func (ec *ecdsaBase) verifySingle(sig *Signature, hash hotstuff.Hash) bool {
-	replica, ok := ec.configuration.Replica(sig.Signer())
+func (ec *ecdsaBase) verifySingle(sig *Signature, hash types.Hash) bool {
+	replica, ok := ec.configuration.Replicas[sig.Signer()]
 	if !ok {
-		ec.logger.Warnf("ecdsaBase: got signature from replica whose ID (%d) was not in the config.", sig.Signer())
+		ec.logger.Warn().Msgf("ecdsaBase: got signature from replica whose ID (%d) was not in the config.", sig.Signer())
 		return false
 	}
-	pk := replica.PublicKey().(*ecdsa.PublicKey)
+	pk := replica.PublicKey.(*ecdsa.PublicKey)
 	return ecdsa.Verify(pk, hash[:], sig.R(), sig.S())
 }

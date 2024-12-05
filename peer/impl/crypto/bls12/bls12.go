@@ -9,6 +9,8 @@ import (
 	"sync"
 
 	bls12 "github.com/kilic/bls12-381"
+	"github.com/rs/zerolog"
+	"go.dedis.ch/cs438/peer"
 	"go.dedis.ch/cs438/peer/impl/crypto"
 	"go.dedis.ch/cs438/peer/impl/modules"
 	"go.dedis.ch/cs438/types"
@@ -136,9 +138,8 @@ func firstParticipant(participants types.IDSet) types.ID {
 }
 
 type bls12Base struct {
-	configuration types.Configuration
-	logger        logging.Logger
-	opts          *modules.Options
+	configuration peer.HotstuffConfiguration
+	logger        zerolog.Logger
 
 	mut sync.RWMutex
 	// popCache caches the proof-of-possession results of popVerify for each public key.
@@ -154,19 +155,19 @@ func New() modules.CryptoBase {
 
 
 func (bls *bls12Base) privateKey() *PrivateKey {
-	return bls.opts.PrivateKey().(*PrivateKey)
+	return bls.configuration.PrivateKey.(*PrivateKey)
 }
 
 func (bls *bls12Base) publicKey(id types.ID) (pubKey *PublicKey, ok bool) {
-	if replica, ok := bls.configuration.Replica(id); ok {
-		if replica.ID() != bls.opts.ID() && !bls.checkPop(replica) {
-			bls.logger.Warnf("Invalid POP for replica %d", id)
+	if replica, ok := bls.configuration.Replicas[id]; ok {
+		if replica.ID != bls.configuration.ID && !bls.checkPop(replica) {
+			bls.logger.Warn().Msgf("Invalid POP for replica %d", id)
 			return nil, false
 		}
-		if pubKey, ok = replica.PublicKey().(*PublicKey); ok {
+		if pubKey, ok = replica.PublicKey.(*PublicKey); ok {
 			return pubKey, true
 		}
-		bls.logger.Errorf("Unsupported public key type: %T", replica.PublicKey())
+		bls.logger.Error().Msgf("Unsupported public key type: %T", replica.PublicKey)
 	}
 	return nil, false
 }
@@ -209,7 +210,7 @@ func (bls *bls12Base) popProve() *bls12.PointG2 {
 	pubKey := bls.privateKey().Public().(*PublicKey)
 	proof, err := bls.coreSign(pubKey.ToBytes(), domainPOP)
 	if err != nil {
-		bls.logger.Panicf("Failed to generate proof-of-possession: %v", err)
+		bls.logger.Panic().Msgf("Failed to generate proof-of-possession: %v", err)
 	}
 	return proof
 }
@@ -218,22 +219,22 @@ func (bls *bls12Base) popVerify(pubKey *PublicKey, proof *bls12.PointG2) bool {
 	return bls.coreVerify(pubKey, pubKey.ToBytes(), proof, domainPOP)
 }
 
-func (bls *bls12Base) checkPop(replica types.Replica) (valid bool) {
+func (bls *bls12Base) checkPop(replica peer.Replica) (valid bool) {
 	defer func() {
 		if !valid {
-			bls.logger.Warnf("Invalid proof-of-possession for replica %d", replica.ID())
+			bls.logger.Warn().Msgf("Invalid proof-of-possession for replica %d", replica.ID)
 		}
 	}()
 
-	popBytes, ok := replica.Metadata()[popMetadataKey]
+	popBytes, ok := replica.Metadata[popMetadataKey]
 	if !ok {
-		bls.logger.Warnf("Missing proof-of-possession for replica: %d", replica.ID())
+		bls.logger.Warn().Msgf("Missing proof-of-possession for replica: %d", replica.ID)
 		return false
 	}
 
 	var key strings.Builder
 	key.WriteString(popBytes)
-	_, _ = key.Write(replica.PublicKey().(*PublicKey).ToBytes())
+	_, _ = key.Write(replica.PublicKey.(*PublicKey).ToBytes())
 
 	bls.mut.RLock()
 	valid, ok = bls.popCache[key.String()]
@@ -247,7 +248,7 @@ func (bls *bls12Base) checkPop(replica types.Replica) (valid bool) {
 		return false
 	}
 
-	valid = bls.popVerify(replica.PublicKey().(*PublicKey), proof)
+	valid = bls.popVerify(replica.PublicKey.(*PublicKey), proof)
 
 	bls.mut.Lock()
 	bls.popCache[key.String()] = valid
@@ -310,7 +311,7 @@ func (bls *bls12Base) Sign(message []byte) (signature types.QuorumSignature, err
 		return nil, fmt.Errorf("bls12: coreSign failed: %w", err)
 	}
 	bf := crypto.Bitfield{}
-	bf.Add(bls.opts.ID())
+	bf.Add(bls.configuration.ID)
 	return &AggregateSignature{sig: *p, participants: bf}, nil
 }
 
@@ -338,7 +339,7 @@ func (bls *bls12Base) Combine(signatures ...types.QuorumSignature) (combined typ
 			}
 			g2.Add(&agg, &agg, &sig2.sig)
 		} else {
-			bls.logger.Panicf("cannot combine incompatible signature type %T (expected %T)", sig1, sig2)
+			bls.logger.Panic().Msgf("cannot combine incompatible signature type %T (expected %T)", sig1, sig2)
 		}
 	}
 	return &AggregateSignature{sig: agg, participants: participants}, nil
@@ -348,7 +349,7 @@ func (bls *bls12Base) Combine(signatures ...types.QuorumSignature) (combined typ
 func (bls *bls12Base) Verify(signature types.QuorumSignature, message []byte) bool {
 	s, ok := signature.(*AggregateSignature)
 	if !ok {
-		bls.logger.Panicf("cannot verify signature of incompatible type %T (expected %T)", signature, s)
+		bls.logger.Panic().Msgf("cannot verify signature of incompatible type %T (expected %T)", signature, s)
 	}
 
 	n := s.Participants().Len()
@@ -357,7 +358,7 @@ func (bls *bls12Base) Verify(signature types.QuorumSignature, message []byte) bo
 		id := firstParticipant(s.Participants())
 		pk, ok := bls.publicKey(id)
 		if !ok {
-			bls.logger.Warnf("Missing public key for ID %d", id)
+			bls.logger.Warn().Msgf("Missing public key for ID %d", id)
 			return false
 		}
 		return bls.coreVerify(pk, message, &s.sig, domain)
@@ -371,7 +372,7 @@ func (bls *bls12Base) Verify(signature types.QuorumSignature, message []byte) bo
 			pks = append(pks, pk)
 			return true
 		}
-		bls.logger.Warnf("Missing public key for ID %d", id)
+		bls.logger.Warn().Msgf("Missing public key for ID %d", id)
 		return false
 	})
 	if len(pks) != n {
@@ -384,7 +385,7 @@ func (bls *bls12Base) Verify(signature types.QuorumSignature, message []byte) bo
 func (bls *bls12Base) BatchVerify(signature types.QuorumSignature, batch map[types.ID][]byte) bool {
 	s, ok := signature.(*AggregateSignature)
 	if !ok {
-		bls.logger.Panicf("cannot verify incompatible signature type %T (expected %T)", signature, s)
+		bls.logger.Panic().Msgf("cannot verify incompatible signature type %T (expected %T)", signature, s)
 	}
 
 	if s.Participants().Len() != len(batch) {
@@ -398,7 +399,7 @@ func (bls *bls12Base) BatchVerify(signature types.QuorumSignature, batch map[typ
 		msgs = append(msgs, msg)
 		pk, ok := bls.publicKey(id)
 		if !ok {
-			bls.logger.Warnf("Missing public key for ID %d", id)
+			bls.logger.Warn().Msgf("Missing public key for ID %d", id)
 			return false
 		}
 		pks = append(pks, pk)
