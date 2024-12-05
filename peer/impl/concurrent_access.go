@@ -51,7 +51,7 @@ func (t *ThreadSafeRoutingTable) sampleRandomNeighbour(exceptAddr string, n *nod
 	}
 
 	if neighCount <= 0 {
-		n.log.Warn().Msgf("%-15s: sampling random neighbour from empty table", n.conf.Socket.GetAddress())
+		// n.log.Warn().Msgf("%-15s: sampling random neighbour from empty table", n.conf.Socket.GetAddress())
 		return "", false
 	}
 

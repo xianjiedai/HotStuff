@@ -80,7 +80,6 @@ func PrivateMessageCallback(n *node) func(msg types.Message, pkt transport.Packe
 
 func EmptyMessageCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
 	return func(msg types.Message, pkt transport.Packet) error {
-		n.log.Debug().Msgf("%-15s: processing empty message message", n.conf.Socket.GetAddress())
 		emptyMsg, ok := msg.(*types.EmptyMessage)
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", emptyMsg)
@@ -91,21 +90,20 @@ func EmptyMessageCallback(n *node) func(msg types.Message, pkt transport.Packet)
 
 func RumorsMessageCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
 	return func(msg types.Message, pkt transport.Packet) error {
-		n.log.Debug().Msgf("%-15s: processing rumor with packet id %v", n.conf.Socket.GetAddress(), pkt.Header.PacketID)
 		rumorMsg, ok := msg.(*types.RumorsMessage)
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
 
+		rumorSource := pkt.Header.Source
 		forwardRumors := false
 		for _, r := range rumorMsg.Rumors {
 			localSeq := n.rumorStorage.getVal(r.Origin)
 			if localSeq+1 != r.Sequence {
 				continue
 			}
-			n.routingTable.update(r.Origin, pkt.Header.RelayedBy, n.conf.Socket.GetAddress())
-
 			forwardRumors = true
+			n.routingTable.update(r.Origin, pkt.Header.RelayedBy, n.conf.Socket.GetAddress())
 
 			errAdd := n.rumorStorage.tryAddRumor(r.Origin, r.Sequence, r)
 			if errAdd != nil {
@@ -122,13 +120,13 @@ func RumorsMessageCallback(n *node) func(msg types.Message, pkt transport.Packet
 			}
 		}
 
-		sourceAddr := pkt.Header.Source
+		if rumorSource == n.conf.Socket.GetAddress() {
+			return nil
+		}
 
-		if sourceAddr != n.conf.Socket.GetAddress() {
-			errAck := sendAck(n, &pkt)
-			if errAck != nil {
-				return xerrors.Errorf("error sending ack: %v", errAck)
-			}
+		errAck := sendAck(n, &pkt)
+		if errAck != nil {
+			return xerrors.Errorf("error sending ack: %v", errAck)
 		}
 		if forwardRumors {
 			go sendRumorsToRandomAndWaitForAck(n, pkt)
@@ -264,9 +262,6 @@ func SearchRequestCallback(n *node) func(msg types.Message, pkt transport.Packet
 		// search locally
 		var infos []types.FileInfo
 		infos = append(infos, n.FindLocalFileInfos(*reg)...)
-		for _, info := range infos {
-			n.log.Debug().Msgf("%-15s: found file %v", n.conf.Socket.GetAddress(), info.Name)
-		}
 
 		// reply to sender
 		header := transport.NewHeader(n.conf.Socket.GetAddress(), n.conf.Socket.GetAddress(), srMsg.Origin)
@@ -305,6 +300,175 @@ func SearchReplyCallback(n *node) func(msg types.Message, pkt transport.Packet) 
 		if err != nil {
 			return xerrors.Errorf("error adding search reply: %v", err)
 		}
+		return nil
+	}
+}
+
+//////////////////// Paxos ////////////////////
+
+func PaxosPrepareCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
+	return func(msg types.Message, pkt transport.Packet) error {
+		n.log.Debug().Msgf("%-15s: processing paxos prepare callback from %v", n.conf.Socket.GetAddress(), pkt.Header.Source)
+		callbackMsg, ok := msg.(*types.PaxosPrepareMessage)
+		if !ok {
+			return xerrors.Errorf("wrong message type %T (should be PaxosPrepareMessage)", msg)
+		}
+
+		n.paxos.Lock() // LOCK
+		tlcStep := n.addStepIfNotExists(callbackMsg.Step)
+		if callbackMsg.Step != n.paxos.tlc || !n.paxos.updateMaxID(callbackMsg.ID, tlcStep) {
+			n.paxos.Unlock() // UNLOCK
+			return nil
+		}
+
+		// respond with private promise message broadcast
+		promiseMsg := types.PaxosPromiseMessage{ID: callbackMsg.ID, Step: callbackMsg.Step}
+		if tlcStep.acceptedVal != nil {
+			promiseMsg.AcceptedID = tlcStep.acceptedID
+			promiseMsg.AcceptedValue = tlcStep.acceptedVal
+		}
+		n.paxos.Unlock() // UNLOCK
+		promiseTMsg, errPromiseMarshal := n.conf.MessageRegistry.MarshalMessage(&promiseMsg)
+		if errPromiseMarshal != nil {
+			return xerrors.Errorf("error marshalling promise: %v", errPromiseMarshal)
+		}
+		privateMsg := types.PrivateMessage{
+			Recipients: map[string]struct{}{callbackMsg.Source: struct{}{}},
+			Msg:        &promiseTMsg,
+		}
+		privateTMsg, errPrivateMarshal := n.conf.MessageRegistry.MarshalMessage(&privateMsg)
+		if errPrivateMarshal != nil {
+			return xerrors.Errorf("error marshalling private: %v", errPrivateMarshal)
+		}
+
+		err := n.Broadcast(privateTMsg)
+		if err != nil {
+			n.log.Error().Msgf("error broadcasting private promise message: %v", err)
+		}
+
+		return nil
+	}
+}
+
+func PaxosProposeCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
+	return func(msg types.Message, pkt transport.Packet) error {
+		callbackMsg, ok := msg.(*types.PaxosProposeMessage)
+		if !ok {
+			return xerrors.Errorf("wrong message type %T (should be PaxosProposeMessage)", msg)
+		}
+
+		// ignore message
+		n.paxos.Lock() // LOCK
+		tlcStep := n.addStepIfNotExists(callbackMsg.Step)
+		if callbackMsg.Step != n.paxos.tlc || callbackMsg.ID != tlcStep.maxID || tlcStep.acceptedVal != nil {
+			n.paxos.Unlock() // UNLOCK
+			return nil
+		}
+		n.paxos.Unlock() // UNLOCK
+
+		// respond with accept message broadcast
+		acceptMsg := types.PaxosAcceptMessage{ID: callbackMsg.ID, Step: callbackMsg.Step, Value: callbackMsg.Value}
+		acceptTMsg, errAcceptMarshal := n.conf.MessageRegistry.MarshalMessage(&acceptMsg)
+		if errAcceptMarshal != nil {
+			return xerrors.Errorf("error marshalling accept: %v", errAcceptMarshal)
+		}
+
+		err := n.Broadcast(acceptTMsg)
+		if err != nil {
+			n.log.Error().Msgf("error broadcasting accept message %v", err)
+		}
+
+		// update local accepted value
+		n.paxos.Lock() // LOCK
+		tlcStep.acceptedID = callbackMsg.ID
+		tlcStep.acceptedVal = &callbackMsg.Value
+		n.paxos.Unlock() // UNLOCK
+
+		return nil
+	}
+}
+
+func PaxosPromiseCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
+	return func(msg types.Message, pkt transport.Packet) error {
+		callbackMsg, ok := msg.(*types.PaxosPromiseMessage)
+		if !ok {
+			return xerrors.Errorf("wrong message type %T (should be PaxosProposeMessage)", msg)
+		}
+
+		n.paxos.Lock() // LOCK
+		isMyID := callbackMsg.ID % n.conf.TotalPeers == n.conf.PaxosID % n.conf.TotalPeers
+		if callbackMsg.Step != n.paxos.tlc || (isMyID && n.paxos.proposerState != Phase1) {
+			n.paxos.Unlock() // UNLOCK
+			return nil
+		}
+
+		tlcStep := n.addStepIfNotExists(callbackMsg.Step)
+		tlcStep.promiseCount++
+		if int(tlcStep.promiseCount) >= int(n.paxos.threshold) {
+			n.log.Info().Msgf("reached promises threshold")
+			n.paxos.promiseNotify <- struct{}{}
+			n.paxos.setState(Phase2)
+			n.paxos.Unlock() // UNLOCK
+		} else {
+			n.paxos.Unlock() // UNLOCK
+		}
+		return nil
+	}
+}
+
+func PaxosAcceptCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
+	return func(msg types.Message, pkt transport.Packet) error {
+		callbackMsg, ok := msg.(*types.PaxosAcceptMessage)
+		if !ok {
+			return xerrors.Errorf("wrong message type %T (should be PaxosAcceptMessage)", msg)
+		}
+		n.paxos.Lock() // LOCK
+		isMyID := callbackMsg.ID % n.conf.TotalPeers == n.conf.PaxosID % n.conf.TotalPeers
+		if callbackMsg.Step != n.paxos.tlc || (isMyID && n.paxos.proposerState != Phase2) {
+			n.paxos.Unlock() // UNLOCK
+			return nil
+		}
+		reachedThresh := n.addAcceptAndCheckThresh(callbackMsg)
+		if reachedThresh {
+			if n.paxos.proposerState == Phase2 && callbackMsg.ID % n.conf.TotalPeers == n.conf.PaxosID % n.conf.TotalPeers {
+				n.paxos.acceptsNotify <- &callbackMsg.Value
+				n.paxos.setState(TLC)
+				n.paxos.Unlock() // UNLOCK
+			} else {
+				n.paxos.Unlock() // UNLOCK
+			}
+			err := n.createAddSendNewTlc(&callbackMsg.Value, callbackMsg.Step)
+			if err != nil {
+				return xerrors.Errorf("error adding tlc step: %v", err)
+			}
+		} else {
+			n.paxos.Unlock() // UNLOCK
+		}
+
+		return nil
+	}
+}
+
+func TLCMessageCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
+	return func(msg types.Message, pkt transport.Packet) error {
+		n.log.Debug().Msgf("%-15s: processing paxos tlc callback from %v", n.conf.Socket.GetAddress(), pkt.Header.Source)
+		callbackMsg, ok := msg.(*types.TLCMessage)
+		if !ok {
+			return xerrors.Errorf("wrong message type %T (should be TLCMessage)", msg)
+		}
+		n.paxos.Lock() // LOCK
+		if callbackMsg.Step < n.paxos.tlc {
+			n.paxos.Unlock() // UNLOCK
+			return nil
+		}
+		n.paxos.Unlock() // UNLOCK
+
+		go func() {
+			err := n.processTlcMessage(callbackMsg, &pkt)
+			if err != nil {
+				n.log.Error().Msgf("error processing tlc: %v", err)
+			}
+		}()
 		return nil
 	}
 }
@@ -383,7 +547,7 @@ func sendStatusWithProbToRandNeigh(n *node, decodedMsg *DecodedStatusMessage, pk
 		}
 		neigh, errSendNew := n.SendStatusToRandomNeighbour(pkt.Header.Source)
 		if errSendNew != nil {
-			return xerrors.Errorf("error sending status: %v", errSendNew)
+			return errSendNew
 		}
 		n.log.Debug().Msgf("%-15s: continue mongoring to %v", n.conf.Socket.GetAddress(), neigh)
 	}
@@ -393,13 +557,12 @@ func sendStatusWithProbToRandNeigh(n *node, decodedMsg *DecodedStatusMessage, pk
 func sendRumorsToRandomAndWaitForAck(n *node, pkt transport.Packet) {
 	neighAddr, ok := n.routingTable.sampleRandomNeighbour(pkt.Header.Source, n)
 	if !ok {
-		n.log.Warn().Msgf("%-15s: not able to sample random neighbour", n.conf.Socket.GetAddress())
+		// n.log.Warn().Msgf("%-15s: not able to sample random neighbour", n.conf.Socket.GetAddress())
 		return
 	}
 	for ok {
 		header := transport.NewHeader(n.conf.Socket.GetAddress(), n.conf.Socket.GetAddress(), neighAddr)
 		pkt = transport.Packet{Header: &header, Msg: pkt.Msg}
-		n.log.Debug().Msgf("%-15s: send rumors to random neigh %v (%v)", n.conf.Socket.GetAddress(), neighAddr, time.Now())
 		pkt.Header.Destination = neighAddr
 		pkt.Header.RelayedBy = n.conf.Socket.GetAddress()
 		errSend := n.conf.Socket.Send(neighAddr, pkt, time.Second*1)
@@ -421,12 +584,10 @@ func sendRumorsToRandomAndWaitForAck(n *node, pkt transport.Packet) {
 
 		val, ok := GetAckWaitEntry(n, pkt.Header.PacketID)
 		if !ok {
-			n.log.Debug().Msgf("%-15s: packet id %v not in ack table anymore", n.conf.Socket.GetAddress(), pkt.Header.PacketID)
 			break
 		}
 		if val == 0 {
 			// ack was not received
-			n.log.Debug().Msgf("%-15s: ack timeout for packet %v", n.conf.Socket.GetAddress(), pkt.Header.PacketID)
 			neighAddr, ok = n.routingTable.sampleRandomNeighbour(neighAddr, n)
 			if !ok {
 				n.log.Warn().Msgf("%-15s: error sampling random neighbour: %v", n.conf.Socket.GetAddress(), neighAddr)

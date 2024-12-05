@@ -22,7 +22,7 @@ import (
 )
 
 var (
-	defaultLevel = zerolog.ErrorLevel
+	defaultLevel = zerolog.NoLevel
 
 	logout = zerolog.ConsoleWriter{
 		Out:        os.Stdout,
@@ -79,6 +79,7 @@ func NewPeer(conf peer.Configuration) peer.Peer {
 		nameStore:           conf.Storage.GetNamingStore(),
 		catalog:             ThreadSafeCatalog{catalog: make(map[string]map[string]struct{})},
 		processedRequestIDs: ThreadSafeStringMap{table: make(map[string]struct{})},
+		paxos:               paxosInit(conf),
 	}
 	result.routingTable.update(conf.Socket.GetAddress(), conf.Socket.GetAddress(), conf.Socket.GetAddress())
 
@@ -92,6 +93,11 @@ func NewPeer(conf peer.Configuration) peer.Peer {
 	conf.MessageRegistry.RegisterMessageCallback(types.DataReplyMessage{}, DataReplyCallback(result))
 	conf.MessageRegistry.RegisterMessageCallback(types.SearchRequestMessage{}, SearchRequestCallback(result))
 	conf.MessageRegistry.RegisterMessageCallback(types.SearchReplyMessage{}, SearchReplyCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(types.PaxosPrepareMessage{}, PaxosPrepareCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(types.PaxosProposeMessage{}, PaxosProposeCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(types.PaxosPromiseMessage{}, PaxosPromiseCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(types.PaxosAcceptMessage{}, PaxosAcceptCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(types.TLCMessage{}, TLCMessageCallback(result))
 
 	return result
 }
@@ -115,6 +121,7 @@ type node struct {
 	stopMutex           sync.RWMutex
 	stopRequested       bool
 	isRunning           bool
+	paxos               Paxos
 }
 
 //////////////////// peer.Service ////////////////////
@@ -159,7 +166,6 @@ func (n *node) Unicast(dest string, msg transport.Message) error {
 }
 
 func (n *node) Broadcast(msg transport.Message) error {
-	n.log.Debug().Msgf("%-15s: broadcast", n.conf.Socket.GetAddress())
 	origin := n.conf.Socket.GetAddress()
 	seq := n.rumorStorage.getVal(origin) + 1
 
@@ -176,6 +182,9 @@ func (n *node) Broadcast(msg transport.Message) error {
 
 	header := transport.NewHeader(origin, origin, origin)
 	pkt := transport.Packet{Header: &header, Msg: &rumorTransport}
+
+	go sendRumorsToRandomAndWaitForAck(n, pkt)
+
 	errPkt := n.conf.MessageRegistry.ProcessPacket(pkt)
 	if errPkt != nil {
 		return xerrors.Errorf("error processing new rumor: %v", errPkt)
@@ -251,13 +260,13 @@ func (n *node) Upload(data io.Reader) (metahash string, err error) {
 func (n *node) Download(metahash string) ([]byte, error) {
 	metaChunk := n.blobStore.Get(metahash)
 	if len(metaChunk) == 0 {
-		// peers, ok := cata[metahash]
-		// if !ok || len(peers) <= 0 {
-		// 	return nil, xerrors.Errorf("error downloading file with metahash %v. No peer found.", metahash)
-		// }
 		msg, err := n.SendDataRequestToRandomPeer(metahash)
 		if err != nil {
 			return nil, xerrors.Errorf("error sending data request: %v", err)
+		}
+		err = verifyChunk(msg.Value, metahash)
+		if err != nil {
+			return nil, xerrors.Errorf("error verifying metahash: %v", err)
 		}
 		n.blobStore.Set(metahash, msg.Value)
 		metaChunk = msg.Value
@@ -268,13 +277,13 @@ func (n *node) Download(metahash string) ([]byte, error) {
 	for _, hashKey := range hashKeys {
 		chunk := n.blobStore.Get(hashKey)
 		if len(chunk) == 0 {
-			// peers, ok := cata[hashKey]
-			// if !ok || len(peers) <= 0 {
-			// 	return nil, xerrors.Errorf("error downloading chunk with hash %v. No peer found.", metahash)
-			// }
 			msg, err := n.SendDataRequestToRandomPeer(hashKey)
 			if err != nil {
 				return nil, xerrors.Errorf("error sending data request: %v", err)
+			}
+			err = verifyChunk(msg.Value, hashKey)
+			if err != nil {
+				return nil, xerrors.Errorf("error verifying blob: %v", err)
 			}
 			n.blobStore.Set(hashKey, msg.Value)
 			chunk = msg.Value
@@ -285,7 +294,181 @@ func (n *node) Download(metahash string) ([]byte, error) {
 }
 
 func (n *node) Tag(name string, mh string) error {
-	n.nameStore.Set(name, []byte(mh))
+	n.paxos.tagLock.Lock()
+	defer n.paxos.tagLock.Unlock()
+
+	// simple case: only one peer
+	if n.conf.TotalPeers == 1 {
+		n.paxos.Lock()
+		defer n.paxos.Unlock()
+		n.nameStore.Set(name, []byte(mh))
+		return nil
+	}
+
+	err := n.tagInit(name)
+	if err != nil {
+		return err
+	}
+
+	n.paxos.tlcNotify = make(chan struct{})
+
+	// ---------------- Paxos Phase 1 ---------------- //
+	n.paxos.setState(Phase1)
+
+	ID := n.conf.PaxosID
+	var acceptedValue *types.PaxosValue
+	retryPhase1 := true
+	retryPhase2 := true
+
+	for retryPhase2 {
+		for retryPhase1 {
+			retryPhase1, err = n.phase1(ID, &acceptedValue, name, mh)
+			if err != nil {
+				return err
+			}
+			if !retryPhase1 {
+				break
+			}
+			ID += n.conf.TotalPeers
+		}
+		retryPhase1 = true
+
+		// ---------------- Paxos Phase 2 ---------------- //
+		retryPhase2, err = n.phase2(ID, acceptedValue)
+		if err != nil {
+			return err
+		}
+		if !retryPhase2 {
+			break
+		}
+		ID += n.conf.TotalPeers
+	}
+	n.paxos.Lock() // LOCK
+	n.paxos.setState(TLC)
+	n.paxos.Unlock() // UNLOCK
+
+	res := n.tlcStage(acceptedValue)
+	return res
+}
+
+func (n *node) tagInit(name string) error {
+	n.paxos.Lock()
+	defer n.paxos.Unlock()
+	if n.nameStore.Get(name) != nil {
+		return xerrors.Errorf("error: name tag %v already exists.", name)
+	}
+	if n.paxos.proposerState != None {
+		return xerrors.Errorf("cannot propose new value while still being proposing the last value")
+	}
+	return nil
+}
+
+func (n *node) phase1(ID uint, acceptedVal **types.PaxosValue, name string, mh string) (bool, error) {
+	n.paxos.Lock() // LOCK
+	n.paxos.promiseNotify = make(chan struct{})
+	defer close(n.paxos.promiseNotify)
+
+	prepareMsg := types.PaxosPrepareMessage{
+		Step:   n.paxos.tlc,
+		ID:     ID,
+		Source: n.conf.Socket.GetAddress(),
+	}
+	prepareTMsg, errPrepareMarshal := n.conf.MessageRegistry.MarshalMessage(&prepareMsg)
+	if errPrepareMarshal != nil {
+		n.paxos.Unlock() // UNLOCK
+		return false, xerrors.Errorf("error marshalling prepare: %v", errPrepareMarshal)
+	}
+
+	n.paxos.Unlock() // UNLOCK
+
+	retryPhase1 := make(chan bool)
+	go func() {
+		select {
+		case <-n.paxos.promiseNotify:
+			n.paxos.Lock() // LOCK
+			*acceptedVal = n.getAcceptedValue()
+			if *acceptedVal == nil {
+				*acceptedVal = &types.PaxosValue{Filename: name, Metahash: mh}
+			}
+			n.paxos.Unlock() // UNLOCK
+			retryPhase1 <- false
+
+		case <-time.After(n.conf.PaxosProposerRetry):
+			n.paxos.Lock() // LOCK
+			n.paxos.proposerState = Phase1
+			n.paxos.Unlock() // UNLOCK
+			ID += n.conf.TotalPeers
+			retryPhase1 <- true // try again
+		}
+	}()
+
+	errBroadcast := n.Broadcast(prepareTMsg)
+	if errBroadcast != nil {
+		return false, errBroadcast
+	}
+
+	return <-retryPhase1, nil
+}
+
+func (n *node) phase2(ID uint, acceptedVal *types.PaxosValue) (bool, error) {
+	n.paxos.Lock() // LOCK
+	n.paxos.acceptsNotify = make(chan *types.PaxosValue)
+	defer close(n.paxos.acceptsNotify)
+	proposeMsg := types.PaxosProposeMessage{ID: ID, Step: n.paxos.tlc, Value: *acceptedVal}
+	n.paxos.Unlock() // UNLOCK
+	proposeTMsg, errProposeMarshal := n.conf.MessageRegistry.MarshalMessage(&proposeMsg)
+	if errProposeMarshal != nil {
+		return false, xerrors.Errorf("error marshalling propose: %v", errProposeMarshal)
+	}
+
+	retryPhase1 := make(chan bool)
+	go func() {
+		select {
+		case acceptedVal = <-n.paxos.acceptsNotify:
+			n.log.Info().Msgf("%v: accepted value %v", n.conf.Socket.GetAddress(), acceptedVal.Filename)
+			retryPhase1 <- false
+
+		case <-time.After(n.conf.PaxosProposerRetry):
+			ID += n.conf.TotalPeers
+			retryPhase1 <- true
+		}
+	}()
+
+	errBroadcast := n.Broadcast(proposeTMsg)
+	if errBroadcast != nil {
+		return false, xerrors.Errorf("error broadcasting propose message: %v", errBroadcast)
+	}
+
+	return <-retryPhase1, nil
+}
+
+func (n *node) tlcStage(acceptedVal *types.PaxosValue) error {
+	// ---------------- Multi-Paxos TLC Stage ---------------- //
+
+	n.paxos.Lock() // LOCK
+	nextBlock, err := n.paxos.nextBlock(acceptedVal)
+	if err != nil {
+		n.paxos.Unlock() // UNLOCK
+		return xerrors.Errorf("error creating next block: %v", err)
+	}
+	tlcMsg := types.TLCMessage{Step: n.paxos.tlc, Block: nextBlock}
+	n.paxos.Unlock() // UNLOCK
+	tlcTMsg, errTlcMarshal := n.conf.MessageRegistry.MarshalMessage(&tlcMsg)
+	if errTlcMarshal != nil {
+		return xerrors.Errorf("error marshalling propose: %v", errTlcMarshal)
+	}
+
+	// broadcast and wait
+	n.paxos.Lock() // LOCK
+	tlcStep := n.addStepIfNotExists(n.paxos.tlc)
+	tlcStep.block = &nextBlock
+	n.paxos.Unlock() // UNLOCK
+	go broadcastTlc(n, tlcStep, &tlcTMsg)
+	<-n.paxos.tlcNotify
+	// errBroad := n.Broadcast(tlcTMsg)
+	// if errBroad != nil {
+	// 	n.log.Error().Msgf("error broadcasting: %v", errBroad)
+	// }
 	return nil
 }
 
@@ -376,12 +559,12 @@ func (n *node) cleanup() {
 func (n *node) SendStatusToRandomNeighbour(exceptAddr string) (string, error) {
 	neighAddr, ok := n.routingTable.sampleRandomNeighbour(exceptAddr, n)
 	if !ok {
-		n.log.Warn().Msgf("%-15s: no random neighbour found as destination", n.conf.Socket.GetAddress())
+		// n.log.Warn().Msgf("%-15s: no random neighbour found as destination", n.conf.Socket.GetAddress())
 		return "", xerrors.Errorf("no neighbour found")
 	}
 	errSend := n.SendStatusToNeighbour(neighAddr)
 	if errSend != nil {
-		n.log.Warn().Msgf("error: %v", errSend)
+		// n.log.Warn().Msgf("error: %v", errSend)
 		return "", xerrors.Errorf("error sending status to neighbour: %v", errSend)
 	}
 	return neighAddr, nil
@@ -673,7 +856,6 @@ func (n *node) mainLoop() {
 			continue
 		}
 		if pkt.Header.Destination == n.conf.Socket.GetAddress() {
-			n.log.Debug().Msgf("%-15s: packet %v reached destination", pkt.Header.Destination, pkt.Header.PacketID)
 			err := n.conf.MessageRegistry.ProcessPacket(pkt)
 			if err != nil {
 				n.log.Warn().Msgf("%-15s: error processing message: %v", n.conf.Socket.GetAddress(), err)
@@ -688,8 +870,6 @@ func (n *node) mainLoop() {
 			n.log.Error().Msgf("%-15s: unknown peer %v", n.conf.Socket.GetAddress(), newPkt.Header.Destination)
 			continue
 		}
-		n.log.Debug().Msgf("%-15s: received pkt %v from %v -> relaying to %v",
-			n.conf.Socket.GetAddress(), newPkt.Header.PacketID, pkt.Header.Source, relay)
 		errSend := n.conf.Socket.Send(relay, newPkt, time.Second*1)
 		if errSend != nil {
 			n.log.Error().Msgf("error sending packet: %v", errSend)
