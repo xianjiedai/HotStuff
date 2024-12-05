@@ -20,7 +20,6 @@ func New(impl modules.CryptoBase) modules.Crypto {
 	return &crypto{CryptoBase: impl}
 }
 
-
 // CreatePartialCert signs a single block and returns the partial certificate.
 func (c crypto) CreatePartialCert(block *types.Block) (cert types.PartialCert, err error) {
 	sig, err := c.Sign(block.ToBytes())
@@ -48,7 +47,7 @@ func (c crypto) CreateQuorumCert(block *types.Block, signatures []types.PartialC
 }
 
 // CreateTimeoutCert creates a timeout certificate from a list of timeout messages.
-func (c crypto) CreateTimeoutCert(view types.View, timeouts []types.TimeoutMsg) (cert types.TimeoutCert, err error) {
+func (c crypto) CreateTimeoutCert(view types.View, timeouts []types.HSTimeoutMsg) (cert types.TimeoutCert, err error) {
 	// view 0 is always valid.
 	if view == 0 {
 		return types.NewTimeoutCert(nil, 0), nil
@@ -65,7 +64,7 @@ func (c crypto) CreateTimeoutCert(view types.View, timeouts []types.TimeoutMsg) 
 }
 
 // CreateAggregateQC creates an AggregateQC from the given timeout messages.
-func (c crypto) CreateAggregateQC(view types.View, timeouts []types.TimeoutMsg) (aggQC types.AggregateQC, err error) {
+func (c crypto) CreateAggregateQC(view types.View, timeouts []types.HSTimeoutMsg) (aggQC types.AggregateQC, err error) {
 	qcs := make(map[types.ID]types.QuorumCert)
 	sigs := make([]types.QuorumSignature, 0, len(timeouts))
 	for _, timeout := range timeouts {
@@ -128,7 +127,7 @@ func (c crypto) VerifyAggregateQC(aggQC types.AggregateQC) (highQC types.QuorumC
 			highQC = qc
 		}
 		// reconstruct the TimeoutMsg to get the hash
-		messages[id] = types.TimeoutMsg{
+		messages[id] = types.HSTimeoutMsg{
 			ID:       id,
 			View:     aggQC.View(),
 			SyncInfo: types.NewSyncInfo().WithQC(qc),

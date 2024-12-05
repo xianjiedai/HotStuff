@@ -23,9 +23,9 @@ type Crypto interface {
 	// CreateQuorumCert creates a quorum certificate from a list of partial certificates.
 	CreateQuorumCert(block *types.Block, signatures []types.PartialCert) (cert types.QuorumCert, err error)
 	// CreateTimeoutCert creates a timeout certificate from a list of timeout messages.
-	CreateTimeoutCert(view types.View, timeouts []types.TimeoutMsg) (cert types.TimeoutCert, err error)
+	CreateTimeoutCert(view types.View, timeouts []types.HSTimeoutMsg) (cert types.TimeoutCert, err error)
 	// CreateAggregateQC creates an AggregateQC from the given timeout messages.
-	CreateAggregateQC(view types.View, timeouts []types.TimeoutMsg) (aggQC types.AggregateQC, err error)
+	CreateAggregateQC(view types.View, timeouts []types.HSTimeoutMsg) (aggQC types.AggregateQC, err error)
 	// VerifyPartialCert verifies a single partial certificate.
 	VerifyPartialCert(cert types.PartialCert) bool
 	// VerifyQuorumCert verifies a quorum certificate.
