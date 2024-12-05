@@ -98,6 +98,10 @@ func NewPeer(conf peer.Configuration) peer.Peer {
 	conf.MessageRegistry.RegisterMessageCallback(types.PaxosPromiseMessage{}, PaxosPromiseCallback(result))
 	conf.MessageRegistry.RegisterMessageCallback(types.PaxosAcceptMessage{}, PaxosAcceptCallback(result))
 	conf.MessageRegistry.RegisterMessageCallback(types.TLCMessage{}, TLCMessageCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(types.HSProposeMsg{}, HSProposeCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(types.HSVoteMsg{}, HSVoteCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(types.HSTimeoutMsg{}, HSTimeoutCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(types.HSNewViewMsg{}, HSNewViewCallback(result))
 
 	return result
 }
@@ -122,6 +126,7 @@ type node struct {
 	stopRequested       bool
 	isRunning           bool
 	paxos               Paxos
+	hotstuffReplica		peer.Replica
 }
 
 //////////////////// peer.Service ////////////////////

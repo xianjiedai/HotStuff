@@ -10,6 +10,52 @@ import (
 	"golang.org/x/xerrors"
 )
 
+//////////////////// Hotstuff Callbacks ////////////////////
+
+func HSProposeCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
+	return func(msg types.Message, pkt transport.Packet) error {
+		proposeMsg, ok := msg.(*types.HSProposeMsg)
+		if !ok {
+			return xerrors.Errorf("wrong message type %T", msg)
+		}
+		// TODO: implement
+		return nil
+	}
+}
+
+func HSVoteCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
+	return func(msg types.Message, pkt transport.Packet) error {
+		voteMsg, ok := msg.(*types.HSVoteMsg)
+		if !ok {
+			return xerrors.Errorf("wrong message type %T", msg)
+		}
+		// TODO: implement
+		return nil
+	}
+}
+
+func HSTimeoutCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
+	return func(msg types.Message, pkt transport.Packet) error {
+		timeoutMsg, ok := msg.(*types.HSTimeoutMsg)
+		if !ok {
+			return xerrors.Errorf("wrong message type %T", msg)
+		}
+		// TODO: implement
+		return nil
+	}
+}
+
+func HSNewViewCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
+	return func(msg types.Message, pkt transport.Packet) error {
+		newViewMsg, ok := msg.(*types.HSNewViewMsg)
+		if !ok {
+			return xerrors.Errorf("wrong message type %T", msg)
+		}
+		// TODO: implement
+		return nil
+	}
+}
+
 //////////////////// Message Callbacks ////////////////////
 
 func AckMessageCallback(n *node) func(msg types.Message, pkt transport.Packet) error {

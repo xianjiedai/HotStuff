@@ -79,6 +79,8 @@ type Configuration struct {
 	// retries to send a prepare when it doesn't get enough promises or accepts.
 	// Default: 5s.
 	PaxosProposerRetry time.Duration
+
+	HotstuffConfiguration HotstuffConfiguration
 }
 
 // Backoff describes parameters for a backoff algorithm. The initial time must

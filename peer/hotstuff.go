@@ -2,7 +2,6 @@ package peer
 
 import "go.dedis.ch/cs438/types"
 
-
 var genesisBlock = types.NewBlock(types.Hash{}, types.QuorumCert{}, "", 0, 0)
 
 // GetGenesis returns a pointer to the genesis block, the starting point for the hotstuff blockchain.
@@ -17,8 +16,6 @@ type Replica struct {
 	// PublicKey returns the replica's public key.
 	PublicKey types.PublicKey
 }
-
-
 
 // Configuration holds information about the current configuration of replicas that participate in the protocol,
 type HotstuffConfiguration struct {
@@ -35,8 +32,6 @@ type HotstuffConfiguration struct {
 	// If using 2 Chain instead of 3 Chain
 	UseTwoChain bool
 }
-
-
 
 type Consensus interface {
 	// StopVoting ensures that no voting happens in a view earlier than `view`.

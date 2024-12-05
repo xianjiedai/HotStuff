@@ -19,7 +19,7 @@ type BlockChain interface {
 	Get(types.Hash) (*types.Block, bool)
 
 	// LocalGet retrieves a block given its hash, without fetching it from other replicas.
-	LocalGet(types.Hash) (*types.Block, bool)
+	LocalGet(types.Hash) (*types.Block, bool) // TODO (simon): implement
 
 	// Extends checks if the given block extends the branch of the target hash.
 	Extends(block, target *types.Block) bool
@@ -49,4 +49,3 @@ type Synchronizer interface {
 	// Start starts the synchronizer with the given context.
 	Start(context.Context)
 }
-
