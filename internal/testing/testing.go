@@ -334,7 +334,37 @@ func WithPaxosProposerRetry(d time.Duration) Option {
 // WithHotstuffID sets a specific hotstuffID value.
 func WithHotstuffID(id uint32) Option {
 	return func(ct *configTemplate) {
-		ct.hotstuff.ID = types.ID(id)
+		ct.hotstuffConfiguration.ID = types.ID(id)
+	}
+}
+
+func WithHotstuffN(n int) Option {
+	return func(ct *configTemplate) {
+		ct.hotstuffConfiguration.N = n
+	}
+}
+
+func WithHotstuffQuorum(quorum int) Option {
+	return func(ct *configTemplate) {
+		ct.hotstuffConfiguration.Quorum = quorum
+	}
+}
+
+func WithHotstuffUseTwoChain(twoChain bool) Option {
+	return func(ct *configTemplate) {
+		ct.hotstuffConfiguration.UseTwoChain = twoChain
+	}
+}
+
+func WithHotstuffNetworkDelay(NetworkDelay time.Duration) Option {
+	return func(ct *configTemplate) {
+		ct.hotstuffConfiguration.NetworkDelay = NetworkDelay
+	}
+}
+
+func WithHotstuffViewTimeout(viewDuration time.Duration) Option {
+	return func(ct *configTemplate) {
+		ct.hotstuffConfiguration.ViewTimeout = viewDuration
 	}
 }
 
