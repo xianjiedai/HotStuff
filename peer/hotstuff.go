@@ -1,15 +1,33 @@
 package peer
 
 import (
-	"sync"
 	"time"
-	"go.dedis.ch/cs438/peer/impl/modules"
+
 	"go.dedis.ch/cs438/types"
 )
 
-	"go.dedis.ch/cs438/types"
-	"golang.org/x/xerrors"
-)
+// BlockChain is a datastructure that stores a chain of blocks.
+// It is not required that a block is stored forever,
+// but a block must be stored until at least one of its children have been committed.
+type BlockChain interface {
+	// Store stores a block in the blockchain.
+	Store(*types.Block)
+
+	// Get retrieves a block given its hash, attempting to fetching it from other replicas if necessary.
+	Get(types.Hash) (*types.Block, bool)
+
+	// Extends checks if the given block extends the branch of the target hash.
+	Extends(block, target *types.Block) bool
+
+	// Commit adds the block hash to the committed blocks list.
+	Commit(block *types.Block) error
+}
+
+type HotstuffConsensus interface {
+	GetCommand(types.Command)
+
+	BlockChain
+}
 
 // Replica represents a remote replica participating in the consensus protocol.
 type Replica struct {
@@ -35,64 +53,25 @@ type HotstuffConfiguration struct {
 	Replicas map[types.ID]Replica
 	// If using 2 Chain instead of 3 Chain
 	UseTwoChain bool
+
+	// Network Delay (must be shorter than view Timeout)
+	NetworkDelay time.Duration
+	// View Timeout
+	ViewTimeout time.Duration
+
 }
 
 type Consensus interface {
 	// StopVoting ensures that no voting happens in a view earlier than `view`.
-	StopVoting(view types.View)
+	StopVoting(view types.View) 
 	// Propose starts a new proposal. The command is fetched from the command queue.
-	Propose(cert types.SyncInfo)
+	Propose(cert types.SyncInfo) error
 	// CommittedBlock returns the most recently committed block.
 	CommittedBlock() *types.Block
 	// ChainLength returns the number of blocks that need to be chained together in order to commit.
 	ChainLength() int
 }
 
-// HSStore implements modules.BlockChain
-
-type HSStore struct {
-	sync.RWMutex
-	chain map[types.Hash]*types.Block
-	// Contains in value the timestamps of uncomitted block at point of chain entry.
-	uncommittedBlocks map[types.Hash]time.Time
-	// Contains in value duration for committed blocks between chain entry and block commit.
-	committedBlocks map[types.Hash]time.Duration
-}
-
-func (store *HSStore) Store(block *types.Block) {
-	store.Lock()
-	defer store.Unlock()
-	store.chain[block.Hash()] = block
-	// Set time of storing. Will later be used to define commit latency.
-	store.uncommittedBlocks[block.Hash()] = time.Now()
-}
-
-func (store *HSStore) Get(hash types.Hash) (*types.Block, bool) {
-	store.RLock()
-	defer store.RUnlock()
-	block, ok := store.chain[hash]
-	return block, ok
-}
-
-func (store *HSStore) Extends(block, target *types.Block) bool {
-	current := block
-	ok := true
-	for ok && current.View() > target.View() {
-		current, ok = store.Get(current.Parent())
-	}
-	return ok && current.Hash() == target.Hash()
-}
-
-func (store *HSStore) Commit(block *types.Block) error {
-	store.Lock()
-	defer store.Unlock()
-	lastTime, ok := store.uncommittedBlocks[block.Hash()]
-	if !ok {
-		return xerrors.Errorf("Block to commit with hash %v is not yet in blockchain", block.Hash())
-	}
-	store.committedBlocks[block.Hash()] = time.Since(lastTime)
-	return nil
-}
 
 var genesisBlock = types.NewBlock(types.Hash{}, types.QuorumCert{}, "", 0, 0)
 

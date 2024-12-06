@@ -18,9 +18,7 @@ func HSProposeCallback(n *node) func(msg types.Message, pkt transport.Packet) er
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-		// TODO: implement
-		n.hotstuff.OnPropose(*proposeMsg)
-		return nil
+		return n.hotstuff.OnPropose(*proposeMsg)
 	}
 }
 
@@ -30,9 +28,7 @@ func HSVoteCallback(n *node) func(msg types.Message, pkt transport.Packet) error
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-		// TODO: implement
-		n.hotstuff.OnVote(*voteMsg)
-		return nil
+		return n.hotstuff.OnVote(*voteMsg)
 	}
 }
 
@@ -43,8 +39,7 @@ func HSTimeoutCallback(n *node) func(msg types.Message, pkt transport.Packet) er
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
 		// TODO: implement
-		n.hotstuff.Synchronizer.OnRemoteTimeout(timeoutMsg)
-		return nil
+		return n.hotstuff.synchronizer.OnRemoteTimeout(*timeoutMsg)
 	}
 }
 
@@ -55,8 +50,7 @@ func HSNewViewCallback(n *node) func(msg types.Message, pkt transport.Packet) er
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
 		// TODO: implement
-		n.hotstuff.Synchronizer.OnNewView(newViewMsg)
-		return nil
+		return n.hotstuff.synchronizer.OnNewView(*newViewMsg)
 	}
 }
 
@@ -111,10 +105,16 @@ func PrivateMessageCallback(n *node) func(msg types.Message, pkt transport.Packe
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-
+		
 		_, isRecipient := privateMsg.Recipients[n.conf.Socket.GetAddress()]
-		if isRecipient {
 
+		 
+		if n.conf.HotstuffConfiguration.Replicas == nil {
+			_, isCorrectHSID := privateMsg.Recipients[string(n.conf.HotstuffConfiguration.ID)]
+			isRecipient = isRecipient || isCorrectHSID
+		}
+
+		if isRecipient {
 			privatePkt := transport.Packet{
 				Header: pkt.Header,
 				Msg:    privateMsg.Msg,

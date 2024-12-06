@@ -11,16 +11,18 @@ import (
 	"go.dedis.ch/cs438/peer"
 	"go.dedis.ch/cs438/peer/impl/modules"
 	"go.dedis.ch/cs438/types"
+	"golang.org/x/xerrors"
 )
 
 // Synchronizer synchronizes replicas to the same view.
 type Synchronizer struct {
-	blockChain     modules.BlockChain
+	blockChain     peer.BlockChain
 	consensus      peer.Consensus
 	crypto         modules.Crypto
 	configuration  peer.HotstuffConfiguration
 	leaderRotation modules.LeaderRotation
 	logger         zerolog.Logger
+	node 		   *node
 
 	mut         sync.RWMutex // to protect the following
 	currentView types.View
@@ -53,7 +55,7 @@ func (s *Synchronizer) InitModule() {
 }
 
 // New creates a new Synchronizer.
-func New(viewDuration time.Duration) modules.Synchronizer {
+func NewSync(viewDuration time.Duration) modules.Synchronizer {
 	return &Synchronizer{
 		currentView: 1,
 
@@ -62,6 +64,14 @@ func New(viewDuration time.Duration) modules.Synchronizer {
 
 		timeouts: make(map[types.View]map[types.ID]types.HSTimeoutMsg),
 	}
+}
+
+func (s *Synchronizer) Init(n any, blkChain peer.BlockChain, consensus peer.Consensus, leaderRotation modules.LeaderRotation){
+	s.node = n.(*node)
+	s.logger = n.(*node).log;
+	s.blockChain = blkChain
+	s.consensus = consensus
+	s.leaderRotation = leaderRotation
 }
 
 // A oneShotTimer is a timer that should not be reused.
@@ -89,7 +99,7 @@ func (s *Synchronizer) stopTimeoutTimer() {
 }
 
 // Start starts the synchronizer with the given context.
-func (s *Synchronizer) Start(ctx context.Context) {
+func (s *Synchronizer) Start(ctx context.Context) error {
 	s.startTimeoutTimer()
 
 	go func() {
@@ -99,8 +109,9 @@ func (s *Synchronizer) Start(ctx context.Context) {
 
 	// start the initial proposal
 	if view := s.View(); view == 1 && s.leaderRotation.GetLeader(view) == s.configuration.ID {
-		s.consensus.Propose(s.SyncInfo())
+		return s.consensus.Propose(s.SyncInfo())
 	}
+	return nil
 }
 
 // HighQC returns the highest known QC.
@@ -123,7 +134,7 @@ func (s *Synchronizer) SyncInfo() types.SyncInfo {
 }
 
 // OnLocalTimeout is called when a local timeout happens.
-func (s *Synchronizer) OnLocalTimeout() {
+func (s *Synchronizer) OnLocalTimeout() error {
 	s.startTimeoutTimer()
 
 	view := s.View()
@@ -131,7 +142,7 @@ func (s *Synchronizer) OnLocalTimeout() {
 	if s.lastTimeout != nil && s.lastTimeout.View == view {
 		// TODO XI: Broadcast TimoutMSG to all peers
 		// s.configuration.Timeout(*s.lastTimeout)
-		return
+		return nil
 	}
 
 	s.logger.Debug().Msgf("OnLocalTimeout: %v", view)
@@ -139,7 +150,7 @@ func (s *Synchronizer) OnLocalTimeout() {
 	sig, err := s.crypto.Sign(view.ToBytes())
 	if err != nil {
 		s.logger.Warn().Msgf("Failed to sign view: %v", err)
-		return
+		return xerrors.Errorf("Failed to sign view: %v", err)
 	}
 	timeoutMsg := types.HSTimeoutMsg{
 		ID:            s.configuration.ID,
@@ -153,7 +164,7 @@ func (s *Synchronizer) OnLocalTimeout() {
 		sig, err := s.crypto.Sign(timeoutMsg.ToBytes())
 		if err != nil {
 			s.logger.Warn().Msgf("Failed to sign timeout message: %v", err)
-			return
+			return xerrors.Errorf("Failed to sign timeout message: %v", err)
 		}
 		timeoutMsg.MsgSignature = sig
 	}
@@ -163,11 +174,11 @@ func (s *Synchronizer) OnLocalTimeout() {
 
 	// TODO XI: Broadcast TimoutMSG to all peers
 	// s.configuration.Timeout(timeoutMsg)
-	s.OnRemoteTimeout(timeoutMsg)
+	return s.OnRemoteTimeout(timeoutMsg)
 }
 
 // OnRemoteTimeout handles an incoming timeout from a remote replica.
-func (s *Synchronizer) OnRemoteTimeout(timeout types.HSTimeoutMsg) {
+func (s *Synchronizer) OnRemoteTimeout(timeout types.HSTimeoutMsg) error {
 	currView := s.View()
 
 	defer func() {
@@ -181,11 +192,14 @@ func (s *Synchronizer) OnRemoteTimeout(timeout types.HSTimeoutMsg) {
 
 	verifier := s.crypto
 	if !verifier.Verify(timeout.ViewSignature, timeout.View.ToBytes()) {
-		return
+		return xerrors.Errorf("Signature verification failed")
 	}
 	s.logger.Debug().Msgf("OnRemoteTimeout: %v", timeout)
 
-	s.AdvanceView(timeout.SyncInfo)
+	err := s.AdvanceView(timeout.SyncInfo)
+	if err != nil {
+		return err
+	}
 
 	timeouts, ok := s.timeouts[timeout.View]
 	if !ok {
@@ -198,7 +212,7 @@ func (s *Synchronizer) OnRemoteTimeout(timeout types.HSTimeoutMsg) {
 	}
 
 	if len(timeouts) < s.configuration.Quorum {
-		return
+		return nil
 	}
 
 	// TODO: should probably change CreateTimeoutCert and maybe also CreateQuorumCert
@@ -211,7 +225,7 @@ func (s *Synchronizer) OnRemoteTimeout(timeout types.HSTimeoutMsg) {
 	tc, err := s.crypto.CreateTimeoutCert(timeout.View, timeoutList)
 	if err != nil {
 		s.logger.Debug().Msgf("Failed to create timeout certificate: %v", err)
-		return
+		return xerrors.Errorf("Failed to create timeout certificate: %v", err)
 	}
 
 	si := s.SyncInfo().WithTC(tc)
@@ -227,17 +241,17 @@ func (s *Synchronizer) OnRemoteTimeout(timeout types.HSTimeoutMsg) {
 
 	delete(s.timeouts, timeout.View)
 
-	s.AdvanceView(si)
+	return s.AdvanceView(si)
 }
 
 // OnNewView handles an incoming consensus.NewViewMsg
-func (s *Synchronizer) OnNewView(newView types.HSNewViewMsg) {
-	s.AdvanceView(newView.SyncInfo)
+func (s *Synchronizer) OnNewView(newView types.HSNewViewMsg) error {
+	return s.AdvanceView(newView.SyncInfo)
 }
 
 // AdvanceView attempts to advance to the next view using the given QC.
 // qc must be either a regular quorum certificate, or a timeout certificate.
-func (s *Synchronizer) AdvanceView(syncInfo types.SyncInfo) {
+func (s *Synchronizer) AdvanceView(syncInfo types.SyncInfo) error {
 	v := types.View(0)
 	timeout := false
 
@@ -245,7 +259,7 @@ func (s *Synchronizer) AdvanceView(syncInfo types.SyncInfo) {
 	if tc, ok := syncInfo.TC(); ok {
 		if !s.crypto.VerifyTimeoutCert(tc) {
 			s.logger.Info().Msgf("Timeout Certificate could not be verified!")
-			return
+			return xerrors.Errorf("Timeout Certificate could not be verified!")
 		}
 		s.updateHighTC(tc)
 		v = tc.View()
@@ -263,7 +277,7 @@ func (s *Synchronizer) AdvanceView(syncInfo types.SyncInfo) {
 		highQC, ok := s.crypto.VerifyAggregateQC(aggQC)
 		if !ok {
 			s.logger.Info().Msgf("Aggregated Quorum Certificate could not be verified")
-			return
+			return xerrors.Errorf("Aggregated Quorum Certificate could not be verified")
 		}
 		if aggQC.View() >= v {
 			v = aggQC.View()
@@ -275,12 +289,15 @@ func (s *Synchronizer) AdvanceView(syncInfo types.SyncInfo) {
 	} else if qc, haveQC = syncInfo.QC(); haveQC {
 		if !s.crypto.VerifyQuorumCert(qc) {
 			s.logger.Info().Msgf("Quorum Certificate could not be verified!")
-			return
+			return xerrors.Errorf("Quorum Certificate could not be verified!")
 		}
 	}
 
 	if haveQC {
-		s.updateHighQC(qc)
+		err := s.updateHighQC(qc)
+		if err != nil {
+			return err
+		}
 		// if there is both a TC and a QC, we use the QC if its view is greater or equal to the TC.
 		if qc.View() >= v {
 			v = qc.View()
@@ -289,7 +306,7 @@ func (s *Synchronizer) AdvanceView(syncInfo types.SyncInfo) {
 	}
 
 	if v < s.View() {
-		return
+		return nil
 	}
 
 	s.stopTimeoutTimer()
@@ -305,31 +322,46 @@ func (s *Synchronizer) AdvanceView(syncInfo types.SyncInfo) {
 	s.logger.Debug().Msgf("advanced to view %d", newView)
 	
 	// TODO XI: start new View and timeout
+	s.logger.Debug().Msgf("I need to use this variable to get rid of the linter %d", timeout)
 	// s.eventLoop.AddEvent(ViewChangeEvent{View: newView, Timeout: timeout})
 
 	leader := s.leaderRotation.GetLeader(newView)
 	if leader == s.configuration.ID {
-		s.consensus.Propose(syncInfo)
-	} else if replica, ok := s.configuration.Replicas[leader]; ok {
+		return s.consensus.Propose(syncInfo)
+	} else {
 		// TODO XI: Send new view to replica 
-		//replica.NewView(syncInfo)
+		syncMsg := types.HSNewViewMsg{ID: s.configuration.ID, SyncInfo: syncInfo}
+		transpSync, err := s.node.conf.MessageRegistry.MarshalMessage(&syncMsg)
+		if err != nil {
+			return err
+		}
+		privMsg := types.PrivateMessage{
+			Recipients: map[string]struct{}{string(leader): {}},
+			Msg: &transpSync,
+		}
+		transpPriv, err := s.node.conf.MessageRegistry.MarshalMessage(&privMsg)
+		if err != nil {
+			return err
+		}
+		return s.node.Broadcast(transpPriv)
 	}
 }
 
 // updateHighQC attempts to update the highQC, but does not verify the qc first.
 // This method is meant to be used instead of the exported UpdateHighQC internally
 // in this package when the qc has already been verified.
-func (s *Synchronizer) updateHighQC(qc types.QuorumCert) {
+func (s *Synchronizer) updateHighQC(qc types.QuorumCert) error {
 	newBlock, ok := s.blockChain.Get(qc.BlockHash())
 	if !ok {
 		s.logger.Info().Msgf("updateHighQC: Could not find block referenced by new QC!")
-		return
+		return xerrors.Errorf("updateHighQC: Could not find block referenced by new QC!")
 	}
 
 	if newBlock.View() > s.highQC.View() {
 		s.highQC = qc
 		s.logger.Debug().Msgf("HighQC updated")
 	}
+	return nil
 }
 
 // updateHighTC attempts to update the highTC, but does not verify the tc first.

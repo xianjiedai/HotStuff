@@ -8,7 +8,7 @@ import (
 )
 
 type crypto struct {
-	blockChain    modules.BlockChain
+	blockChain    peer.BlockChain
 	configuration peer.HotstuffConfiguration
 
 	modules.CryptoBase
