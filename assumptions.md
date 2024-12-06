@@ -1,3 +1,4 @@
 -   When receiving client messages we check if I am leader to start consensus round. It assumes that at least one of the nodes sees itself as a leader -> can be handled with ack messages
 -   No protection to commit the same command twice
 -   Dont handle forks
+-   View timouts are handled inside the view timeout duration (otherwise problem)

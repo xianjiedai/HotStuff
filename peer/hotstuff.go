@@ -1,6 +1,9 @@
 package peer
 
-import "go.dedis.ch/cs438/types"
+import (
+	"go.dedis.ch/cs438/peer/impl/modules"
+	"go.dedis.ch/cs438/types"
+)
 
 var genesisBlock = types.NewBlock(types.Hash{}, types.QuorumCert{}, "", 0, 0)
 
@@ -33,6 +36,19 @@ type HotstuffConfiguration struct {
 	Replicas map[types.ID]Replica
 	// If using 2 Chain instead of 3 Chain
 	UseTwoChain bool
+
+
+	// MODULES:
+	// the leader protocol used 
+	Leader modules.LeaderRotation
+	// the crypto alogirthm used
+	Crypto modules.Crypto
+	// wrapper for the Blockchain storage
+	BlockChain     modules.BlockChain
+	// How to rotate the Leader
+	LeaderRotation modules.LeaderRotation
+	// Synchronization module
+	Synchronizer   modules.Synchronizer
 }
 
 type Consensus interface {

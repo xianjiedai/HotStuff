@@ -48,4 +48,10 @@ type Synchronizer interface {
 	HighQC() types.QuorumCert
 	// Start starts the synchronizer with the given context.
 	Start(context.Context)
+	// OnLocalTimeout is called when a local timeout happens.
+	OnLocalTimeout()
+	// OnRemoteTimeout handles an incoming timeout from a remote replica.
+	OnRemoteTimeout(timeout types.HSTimeoutMsg)
+	// OnNewView handles an incoming consensus.NewViewMsg
+	OnNewView(newView types.HSNewViewMsg)
 }
