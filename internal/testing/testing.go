@@ -149,9 +149,17 @@ type configTemplate struct {
 	paxosThreshold     func(uint) int
 	paxosID            uint
 	paxosProposerRetry time.Duration
+
+	hotstuffConfiguration peer.HotstuffConfiguration
 }
 
-func newConfigTemplate() configTemplate {
+func newConfigTemplate(index int, hotstuffConf []peer.HotstuffConfiguration) configTemplate {
+	hotstuffConfiguration := peer.HotstuffConfiguration{}
+
+	if len(hotstuffConf) > 0 && len(hotstuffConf) < index {
+		hotstuffConfiguration = hotstuffConf[index]
+	}
+
 	return configTemplate{
 		withWatcher: false,
 		autoStart:   true,
@@ -183,7 +191,38 @@ func newConfigTemplate() configTemplate {
 		},
 		paxosID:            0,
 		paxosProposerRetry: time.Second * 5,
+
+		hotstuffConfiguration: hotstuffConfiguration,
 	}
+}
+
+func NewHotstuffTemplate(t *testing.T, n int) []peer.HotstuffConfiguration {
+	keys := make([]types.PrivateKey, 0, n)
+	replicas := make(map[types.ID]peer.Replica)
+	
+	for i := 0; i < n; i++ {
+		keys = append(keys, GenerateECDSAKey(t))
+		replicas[types.ID(i)] = peer.Replica{
+			ID:      types.ID(i),
+			PublicKey: keys[i].Public(),
+			Metadata: map[string]string{},
+		}
+	}
+
+	configs := make([]peer.HotstuffConfiguration, 0, n)
+	for i := 0; i < n; i++ {
+		configs = append(configs, peer.HotstuffConfiguration{
+			ID: types.ID(i),
+			PrivateKey: keys[i],
+			N: n,
+			Quorum: n - (n - 1) / 3,
+			Replicas: replicas,
+			UseTwoChain: false,
+			NetworkDelay: 10 * time.Microsecond,
+			ViewTimeout: 5 * time.Second,
+		})
+	}
+	return configs
 }
 
 // Option is the type of option when creating a test node.
@@ -292,11 +331,19 @@ func WithPaxosProposerRetry(d time.Duration) Option {
 	}
 }
 
+// WithHotstuffID sets a specific hotstuffID value.
+func WithHotstuffID(id uint32) Option {
+	return func(ct *configTemplate) {
+		ct.hotstuff.ID = types.ID(id)
+	}
+}
+
+
 // NewTestNode returns a new test node.
 func NewTestNode(t require.TestingT, f peer.Factory, trans transport.Transport,
 	addr string, opts ...Option) TestNode {
 
-	template := newConfigTemplate()
+	template := newConfigTemplate(0, []peer.HotstuffConfiguration{})
 	for _, opt := range opts {
 		opt(&template)
 	}
@@ -319,6 +366,55 @@ func NewTestNode(t require.TestingT, f peer.Factory, trans transport.Transport,
 	config.PaxosThreshold = template.paxosThreshold
 	config.PaxosID = template.paxosID
 	config.PaxosProposerRetry = template.paxosProposerRetry
+
+	node := f(config)
+
+	require.Equal(t, len(template.messages), len(template.handlers))
+	for i, msg := range template.messages {
+		config.MessageRegistry.RegisterMessageCallback(msg, template.handlers[i])
+	}
+
+	if template.autoStart {
+		err := node.Start()
+		require.NoError(t, err)
+	}
+
+	return TestNode{
+		Peer:   node,
+		config: config,
+		socket: socket,
+	}
+}
+
+
+// NewHotstuffTestNode returns a new test node.
+func NewHotstuffTestNode(t require.TestingT, f peer.Factory, trans transport.Transport,
+	addr string, index int, hotstuffConf []peer.HotstuffConfiguration, opts ...Option) TestNode {
+
+	template := newConfigTemplate(index, hotstuffConf)
+	for _, opt := range opts {
+		opt(&template)
+	}
+
+	socket, err := trans.CreateSocket(addr)
+	require.NoError(t, err)
+
+	config := peer.Configuration{}
+
+	config.Socket = socket
+	config.MessageRegistry = template.registry
+	config.AntiEntropyInterval = template.AntiEntropyInterval
+	config.HeartbeatInterval = template.HeartbeatInterval
+	config.ContinueMongering = template.ContinueMongering
+	config.AckTimeout = template.AckTimeout
+	config.Storage = template.storage
+	config.ChunkSize = template.chunkSize
+	config.BackoffDataRequest = template.dataRequestBackoff
+	config.TotalPeers = template.totalPeers
+	config.PaxosThreshold = template.paxosThreshold
+	config.PaxosID = template.paxosID
+	config.PaxosProposerRetry = template.paxosProposerRetry
+	config.HotstuffConfiguration = template.hotstuffConfiguration
 
 	node := f(config)
 

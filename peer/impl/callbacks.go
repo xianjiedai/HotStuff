@@ -38,7 +38,6 @@ func HSTimeoutCallback(n *node) func(msg types.Message, pkt transport.Packet) er
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-		// TODO: implement
 		return n.hotstuff.synchronizer.OnRemoteTimeout(*timeoutMsg)
 	}
 }
@@ -49,7 +48,6 @@ func HSNewViewCallback(n *node) func(msg types.Message, pkt transport.Packet) er
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-		// TODO: implement
 		return n.hotstuff.synchronizer.OnNewView(*newViewMsg)
 	}
 }

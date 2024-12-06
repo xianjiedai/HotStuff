@@ -4,6 +4,7 @@ package impl
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -215,8 +216,6 @@ func (s *Synchronizer) OnRemoteTimeout(timeout types.HSTimeoutMsg) error {
 		return nil
 	}
 
-	// TODO: should probably change CreateTimeoutCert and maybe also CreateQuorumCert
-	// to use maps instead of slices
 	timeoutList := make([]types.HSTimeoutMsg, 0, len(timeouts))
 	for _, t := range timeouts {
 		timeoutList = append(timeoutList, t)
@@ -322,21 +321,20 @@ func (s *Synchronizer) AdvanceView(syncInfo types.SyncInfo) error {
 	s.logger.Debug().Msgf("advanced to view %d", newView)
 	
 	// TODO XI: start new View and timeout
-	s.logger.Debug().Msgf("I need to use this variable to get rid of the linter %d", timeout)
+	s.logger.Debug().Msgf("I need to use this variable to get rid of the linter %t", timeout)
 	// s.eventLoop.AddEvent(ViewChangeEvent{View: newView, Timeout: timeout})
 
 	leader := s.leaderRotation.GetLeader(newView)
 	if leader == s.configuration.ID {
 		return s.consensus.Propose(syncInfo)
 	} else {
-		// TODO XI: Send new view to replica 
 		syncMsg := types.HSNewViewMsg{ID: s.configuration.ID, SyncInfo: syncInfo}
 		transpSync, err := s.node.conf.MessageRegistry.MarshalMessage(&syncMsg)
 		if err != nil {
 			return err
 		}
 		privMsg := types.PrivateMessage{
-			Recipients: map[string]struct{}{string(leader): {}},
+			Recipients: map[string]struct{}{strconv.FormatUint(uint64(leader), 10): {}},
 			Msg: &transpSync,
 		}
 		transpPriv, err := s.node.conf.MessageRegistry.MarshalMessage(&privMsg)

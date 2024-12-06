@@ -2,6 +2,7 @@ package impl
 
 import (
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -38,16 +39,11 @@ type Hotstuff struct {
 
 
 // ------------------------ PUBLIC INTERFACE -------------------------------------------
-func (n *node) GetHSCommand(cmd types.Command){
+func (n *node) SetHSCommand(cmd types.Command){
 	n.hotstuff.Lock()
 	defer n.hotstuff.Unlock()
 
 	n.hotstuff.waitingCommands[cmd] = struct{}{}
-}
-
-// Store stores a block in the blockchain.
-func (n *node) Store(blk *types.Block){
-	n.hotstuff.blockChain.Store(blk)
 }
 
 
@@ -56,17 +52,11 @@ func (n *node) Get(hash types.Hash) (*types.Block, bool){
 	return n.hotstuff.blockChain.Get(hash)
 }
 
-
 // Extends checks if the given block extends the branch of the target hash.
 func (n *node) Extends(block, target *types.Block) bool{
 	return n.hotstuff.blockChain.Extends(block, target)
 }
 
-
-// Commit adds the block hash to the committed blocks list.
-func (n *node) Commit(block *types.Block) error{
-	return n.hotstuff.blockChain.Commit(block)
-}
 
 // ------------------------ PUBLIC INTERFACE -------------------------------------------
 
@@ -134,7 +124,6 @@ func (hs *Hotstuff) Propose(cert types.SyncInfo) error {
 		}
 	}
 
-	// TODO fabrice: How to implement command Queue
 	cmd, ok := hs.getNextCommand()
 	if !ok {
 		hs.node.log.Debug().Msg("Propose: No command")
@@ -251,7 +240,7 @@ func (hs *Hotstuff) OnPropose(proposal types.HSProposeMsg) error { //nolint:gocy
 		return err
 	}
 	privMsg := types.PrivateMessage{
-		Recipients: map[string]struct{}{string(leaderID): {}},
+		Recipients: map[string]struct{}{strconv.FormatUint(uint64(leaderID), 10): {}},
 		Msg: &voteTransport,
 	}
 	privTransport, err := hs.node.conf.MessageRegistry.MarshalMessage(&privMsg)
@@ -293,8 +282,10 @@ func (hs *Hotstuff) commitInner(block *types.Block) error {
 	if err != nil {
 		return err
 	}
-	// TODO fabrice: How to execute command?
-	// hs.executor.Exec(block)
+	err = hs.blockChain.Commit(block)
+	if err != nil {
+		return err
+	}
 	hs.bExec = block
 	return nil
 }
@@ -370,7 +361,6 @@ func (hs *Hotstuff) verifyCert(cert types.PartialCert, block *types.Block) error
 	}
 	delete(hs.verifiedVotes, cert.BlockHash())
 
-	// TODO fabrice: change to the next view
 	return hs.synchronizer.OnNewView(types.HSNewViewMsg{ID: hs.conf.ID, SyncInfo: types.NewSyncInfo().WithQC(qc)})
 }
 // ------------------------------- VOTER -----------------------------------------------------

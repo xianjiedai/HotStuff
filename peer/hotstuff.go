@@ -24,9 +24,13 @@ type BlockChain interface {
 }
 
 type HotstuffConsensus interface {
-	GetCommand(types.Command)
+	SetHSCommand(types.Command)
 
-	BlockChain
+	// Get retrieves a block given its hash, attempting to fetching it from other replicas if necessary.
+	Get(types.Hash) (*types.Block, bool)
+
+	// Extends checks if the given block extends the branch of the target hash.
+	Extends(block, target *types.Block) bool
 }
 
 // Replica represents a remote replica participating in the consensus protocol.
