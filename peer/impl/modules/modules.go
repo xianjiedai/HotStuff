@@ -18,15 +18,11 @@ type BlockChain interface {
 	// Get retrieves a block given its hash, attempting to fetching it from other replicas if necessary.
 	Get(types.Hash) (*types.Block, bool)
 
-	// LocalGet retrieves a block given its hash, without fetching it from other replicas.
-	LocalGet(types.Hash) (*types.Block, bool) // TODO (simon): implement
-
 	// Extends checks if the given block extends the branch of the target hash.
 	Extends(block, target *types.Block) bool
 
-	// Prunes blocks from the in-memory tree up to the specified height.
-	// Returns a set of forked blocks (blocks that were on a different branch, and thus not committed).
-	PruneToHeight(height types.View) (forkedBlocks []*types.Block)
+	// Commit adds the block hash to the committed blocks list.
+	Commit(block *types.Block) error
 }
 
 
