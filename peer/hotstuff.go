@@ -3,6 +3,9 @@ package peer
 import (
 	"sync"
 	"time"
+	"go.dedis.ch/cs438/peer/impl/modules"
+	"go.dedis.ch/cs438/types"
+)
 
 	"go.dedis.ch/cs438/types"
 	"golang.org/x/xerrors"

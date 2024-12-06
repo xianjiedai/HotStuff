@@ -19,6 +19,7 @@ func HSProposeCallback(n *node) func(msg types.Message, pkt transport.Packet) er
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
 		// TODO: implement
+		n.hotstuff.OnPropose(*proposeMsg)
 		return nil
 	}
 }
@@ -30,6 +31,7 @@ func HSVoteCallback(n *node) func(msg types.Message, pkt transport.Packet) error
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
 		// TODO: implement
+		n.hotstuff.OnVote(*voteMsg)
 		return nil
 	}
 }
@@ -41,6 +43,7 @@ func HSTimeoutCallback(n *node) func(msg types.Message, pkt transport.Packet) er
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
 		// TODO: implement
+		n.hotstuff.Synchronizer.OnRemoteTimeout(timeoutMsg)
 		return nil
 	}
 }
@@ -52,6 +55,7 @@ func HSNewViewCallback(n *node) func(msg types.Message, pkt transport.Packet) er
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
 		// TODO: implement
+		n.hotstuff.Synchronizer.OnNewView(newViewMsg)
 		return nil
 	}
 }

@@ -126,7 +126,7 @@ type node struct {
 	stopRequested       bool
 	isRunning           bool
 	paxos               Paxos
-	hotstuffReplica		peer.Replica
+	hotstuff            Hotstuff
 }
 
 //////////////////// peer.Service ////////////////////
