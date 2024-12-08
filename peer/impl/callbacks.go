@@ -19,7 +19,7 @@ func HSProposeCallback(n *node) func(msg types.Message, pkt transport.Packet) er
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-		return n.hotstuff.OnPropose(*proposeMsg)
+		return n.OnPropose(*proposeMsg)
 	}
 }
 
