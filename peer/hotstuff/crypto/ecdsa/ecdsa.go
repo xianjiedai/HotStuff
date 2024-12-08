@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
 	"go.dedis.ch/cs438/peer/hotstuff/crypto"
+	"go.dedis.ch/cs438/peer/hotstuff/modules"
 )
 
 
@@ -68,7 +69,10 @@ type ecdsaBase struct {
 	logger        zerolog.Logger
 }
 
-
+// New returns a new instance of the ECDSA CryptoBase implementation.
+func New() modules.CryptoBase {
+	return &ecdsaBase{}
+}
 
 func (ec *ecdsaBase) privateKey() *ecdsa.PrivateKey {
 	return ec.configuration.PrivateKey.(*ecdsa.PrivateKey)

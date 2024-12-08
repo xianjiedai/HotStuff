@@ -8,7 +8,7 @@ import (
 	"github.com/rs/zerolog"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
 	"go.dedis.ch/cs438/peer/hotstuff/crypto"
-	"go.dedis.ch/cs438/peer/hotstuff/crypto/bls12"
+	"go.dedis.ch/cs438/peer/hotstuff/crypto/ecdsa"
 	"go.dedis.ch/cs438/peer/hotstuff/modules"
 	"go.dedis.ch/cs438/types"
 	"golang.org/x/xerrors"
@@ -55,7 +55,7 @@ func (n *node) Extends(block, target *hs.Block) bool {
 // ------------------------ PUBLIC INTERFACE -------------------------------------------
 
 func hotstuffNew(node *node) Hotstuff {
-	crypto := crypto.New(bls12.New())
+	crypto := crypto.New(ecdsa.New())
 	leader := &RRLeader{n: node.conf.HotstuffConfiguration.N}
 	impl := NewImpl(!node.conf.HotstuffConfiguration.UseTwoChain)
 	blockChain := hs.NewHSStore()
