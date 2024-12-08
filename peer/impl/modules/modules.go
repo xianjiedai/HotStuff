@@ -15,7 +15,6 @@ type LeaderRotation interface {
 	GetLeader(types.View) types.ID
 }
 
-
 // Synchronizer synchronizes replicas to the same view.
 type Synchronizer interface {
 	// AdvanceView attempts to advance to the next view using the given QC.
@@ -28,7 +27,7 @@ type Synchronizer interface {
 	// Start starts the synchronizer with the given context.
 	Start(context.Context) error
 	// OnLocalTimeout is called when a local timeout happens.
-	OnLocalTimeout() error
+	OnLocalTimeout(view types.View) error
 	// OnRemoteTimeout handles an incoming timeout from a remote replica.
 	OnRemoteTimeout(timeout types.HSTimeoutMsg) error
 	// OnNewView handles an incoming consensus.NewViewMsg

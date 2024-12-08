@@ -1,6 +1,7 @@
 // Package synchronizer implements the synchronizer module.
 package impl
 
+import "C"
 import (
 	"context"
 	"fmt"
@@ -17,13 +18,14 @@ import (
 
 // Synchronizer synchronizes replicas to the same view.
 type Synchronizer struct {
-	blockChain     peer.BlockChain
+	blockChain peer.BlockChain
+	// TODO XJ: use pointer of peer.Consensus ?
 	consensus      peer.Consensus
 	crypto         modules.Crypto
 	configuration  peer.HotstuffConfiguration
 	leaderRotation modules.LeaderRotation
 	logger         zerolog.Logger
-	node 		   *node
+	node           *node
 
 	mut         sync.RWMutex // to protect the following
 	currentView types.View
@@ -40,6 +42,10 @@ type Synchronizer struct {
 
 	// map of collected timeout messages per view
 	timeouts map[types.View]map[types.ID]types.HSTimeoutMsg
+
+	// XJ: data race?
+	//runLocalTimeOut is to prevent from calling onLocalTimeout again while onLocalTimeout is running
+	runLocalTimeOut bool
 }
 
 // InitModule initializes the synchronizer.
@@ -67,12 +73,17 @@ func NewSync(viewDuration time.Duration) modules.Synchronizer {
 	}
 }
 
-func (s *Synchronizer) Init(n any, blkChain peer.BlockChain, consensus peer.Consensus, leaderRotation modules.LeaderRotation){
+func (s *Synchronizer) Init(n any, blkChain peer.BlockChain, consensus peer.Consensus, leaderRotation modules.LeaderRotation) {
 	s.node = n.(*node)
-	s.logger = n.(*node).log;
+	s.logger = n.(*node).log
 	s.blockChain = blkChain
 	s.consensus = consensus
 	s.leaderRotation = leaderRotation
+	// TODO XJ: double-check when to call InitModule()
+	s.InitModule()
+
+	//XJ: data race?
+	s.runLocalTimeOut = false
 }
 
 // A oneShotTimer is a timer that should not be reused.
@@ -87,14 +98,20 @@ func (t oneShotTimer) Stop() bool {
 func (s *Synchronizer) startTimeoutTimer() {
 	// Store the view in a local variable to avoid calling s.View() in the closure below,
 	// thus avoiding a data race.
+	view := s.View()
 	// It is important that the timer is NOT reused because then the view would be wrong.
 	s.timer = oneShotTimer{time.AfterFunc(s.duration, func() {
 		// The event loop will execute onLocalTimeout for us.
-		s.OnLocalTimeout()
+		s.OnLocalTimeout(view)
 		// s.eventLoop.AddEvent(TimeoutEvent{view})
 	})}
 }
 
+// stopTimeoutTimer：stop the timer; safe to call after or during s.OnLocalTimeout(view)
+// since it's being executed in another goroutine;
+// very rare case is that
+// at the moment of timeout, OnLocalTimeout() is supposed to be called
+// but stopTimeoutTimer() is also called so OnLocalTimeout() wont be executed
 func (s *Synchronizer) stopTimeoutTimer() {
 	s.timer.Stop()
 }
@@ -117,6 +134,9 @@ func (s *Synchronizer) Start(ctx context.Context) error {
 
 // HighQC returns the highest known QC.
 func (s *Synchronizer) HighQC() types.QuorumCert {
+	// XJ: data race?
+	s.mut.RLock()
+	defer s.mut.RUnlock()
 	return s.highQC
 }
 
@@ -135,16 +155,54 @@ func (s *Synchronizer) SyncInfo() types.SyncInfo {
 }
 
 // OnLocalTimeout is called when a local timeout happens.
-func (s *Synchronizer) OnLocalTimeout() error {
-	s.startTimeoutTimer()
-
-	view := s.View()
-
-	if s.lastTimeout != nil && s.lastTimeout.View == view {
-		// TODO XI: Broadcast TimoutMSG to all peers
-		// s.configuration.Timeout(*s.lastTimeout)
+// timer is stopped in the execution of OnRemoteTimeout
+func (s *Synchronizer) OnLocalTimeout(viewLocal types.View) error {
+	// ignore when an old timer triggers timeout locally
+	if viewLocal != s.View() {
+		s.logger.Debug().Msgf("OnLocalTimeout(): rejecting %d "+
+			"since current view (%d) is different", viewLocal, s.View())
 		return nil
 	}
+
+	// XJ: data race?
+	s.mut.Lock()
+	if s.runLocalTimeOut {
+		s.mut.Unlock()
+		s.logger.Error().Msgf("Calling OnLocalTimeout again while OnLocalTimeout is running")
+		return xerrors.Errorf("Calling OnLocalTimeout again while OnLocalTimeout is running")
+	}
+	s.runLocalTimeOut = true
+	s.mut.Unlock()
+
+	defer func() {
+		s.mut.Lock()
+		s.runLocalTimeOut = false
+		s.mut.Unlock()
+	}()
+
+	// On local timeout: start next timer immediately
+	s.startTimeoutTimer()
+	view := s.View()
+
+	// XJ: data race?
+	s.mut.Lock()
+	lastTO := s.lastTimeout
+	if lastTO != nil && lastTO.View == view {
+		// (Done) TODO XI: Broadcast TimoutMSG to all peers
+		transpTimeout, err := s.node.conf.MessageRegistry.MarshalMessage(lastTO)
+		s.mut.Unlock()
+		if err != nil {
+			return err
+		}
+		go func() {
+			err := s.node.Broadcast(transpTimeout)
+			if err != nil {
+				s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
+			}
+		}()
+		return nil
+	}
+	s.mut.Unlock()
 
 	s.logger.Debug().Msgf("OnLocalTimeout: %v", view)
 
@@ -153,6 +211,7 @@ func (s *Synchronizer) OnLocalTimeout() error {
 		s.logger.Warn().Msgf("Failed to sign view: %v", err)
 		return xerrors.Errorf("Failed to sign view: %v", err)
 	}
+	// generate timeout msg without TC & QC
 	timeoutMsg := types.HSTimeoutMsg{
 		ID:            s.configuration.ID,
 		View:          view,
@@ -169,12 +228,26 @@ func (s *Synchronizer) OnLocalTimeout() error {
 		}
 		timeoutMsg.MsgSignature = sig
 	}
+
+	// XJ: data race?
+	s.mut.Lock()
 	s.lastTimeout = &timeoutMsg
+	s.mut.Unlock()
+
 	// stop voting for current view
 	s.consensus.StopVoting(view)
 
 	// TODO XI: Broadcast TimoutMSG to all peers
-	// s.configuration.Timeout(timeoutMsg)
+	transpTimeout, err := s.node.conf.MessageRegistry.MarshalMessage(&timeoutMsg)
+	if err != nil {
+		return err
+	}
+	go func() {
+		err := s.node.Broadcast(transpTimeout)
+		if err != nil {
+			s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
+		}
+	}()
 	return s.OnRemoteTimeout(timeoutMsg)
 }
 
@@ -184,11 +257,14 @@ func (s *Synchronizer) OnRemoteTimeout(timeout types.HSTimeoutMsg) error {
 
 	defer func() {
 		// cleanup old timeouts
+		// XJ: data race?
+		s.mut.Lock()
 		for view := range s.timeouts {
 			if view < currView {
 				delete(s.timeouts, view)
 			}
 		}
+		s.mut.Unlock()
 	}()
 
 	verifier := s.crypto
@@ -197,11 +273,21 @@ func (s *Synchronizer) OnRemoteTimeout(timeout types.HSTimeoutMsg) error {
 	}
 	s.logger.Debug().Msgf("OnRemoteTimeout: %v", timeout)
 
+	/*
+		A. timeout from myself:
+				1. trivial update of TC & QC;
+				2. only timer is reset and currView is increased;
+				3. send new view to the next leader
+		B. timeout from others with (not older) TC or QC: same but update TC & QC
+		C. timeout from others with older TC or QC: ignore
+	*/
 	err := s.AdvanceView(timeout.SyncInfo)
 	if err != nil {
 		return err
 	}
 
+	// XJ: data race?
+	s.mut.Lock()
 	timeouts, ok := s.timeouts[timeout.View]
 	if !ok {
 		timeouts = make(map[types.ID]types.HSTimeoutMsg)
@@ -213,13 +299,18 @@ func (s *Synchronizer) OnRemoteTimeout(timeout types.HSTimeoutMsg) error {
 	}
 
 	if len(timeouts) < s.configuration.Quorum {
+		// XJ: data race?
+		s.mut.Unlock()
 		return nil
 	}
 
+	// timeoutList: deep copy of s.timeouts[timeout.View]
 	timeoutList := make([]types.HSTimeoutMsg, 0, len(timeouts))
 	for _, t := range timeouts {
 		timeoutList = append(timeoutList, t)
 	}
+	// XJ: data race?
+	s.mut.Unlock()
 
 	tc, err := s.crypto.CreateTimeoutCert(timeout.View, timeoutList)
 	if err != nil {
@@ -238,8 +329,12 @@ func (s *Synchronizer) OnRemoteTimeout(timeout types.HSTimeoutMsg) error {
 		}
 	}
 
+	// XJ: data race?
+	s.mut.Lock()
 	delete(s.timeouts, timeout.View)
+	s.mut.Unlock()
 
+	// to update TC only when a new TC can be formed
 	return s.AdvanceView(si)
 }
 
@@ -251,6 +346,7 @@ func (s *Synchronizer) OnNewView(newView types.HSNewViewMsg) error {
 // AdvanceView attempts to advance to the next view using the given QC.
 // qc must be either a regular quorum certificate, or a timeout certificate.
 func (s *Synchronizer) AdvanceView(syncInfo types.SyncInfo) error {
+	// v: dummy buffer for the view number of syncInfo
 	v := types.View(0)
 	timeout := false
 
@@ -304,24 +400,29 @@ func (s *Synchronizer) AdvanceView(syncInfo types.SyncInfo) error {
 		}
 	}
 
+	// timeout from myself will pass
 	if v < s.View() {
 		return nil
 	}
 
+	// move to next view
 	s.stopTimeoutTimer()
 
 	newView := v + 1
 
+	// XJ: data race?
+	s.mut.Lock()
 	s.currentView = newView
-
 	s.lastTimeout = nil
+	s.mut.Unlock()
 
 	s.startTimeoutTimer()
 
 	s.logger.Debug().Msgf("advanced to view %d", newView)
-	
-	// TODO XI: start new View and timeout
+
+	// (Done)TODO XI: start new View and timeout
 	s.logger.Debug().Msgf("I need to use this variable to get rid of the linter %t", timeout)
+	// ViewChangeEvent is used to calculate metric: numView++; numTimeout ++ if timeout
 	// s.eventLoop.AddEvent(ViewChangeEvent{View: newView, Timeout: timeout})
 
 	leader := s.leaderRotation.GetLeader(newView)
@@ -335,13 +436,20 @@ func (s *Synchronizer) AdvanceView(syncInfo types.SyncInfo) error {
 		}
 		privMsg := types.PrivateMessage{
 			Recipients: map[string]struct{}{strconv.FormatUint(uint64(leader), 10): {}},
-			Msg: &transpSync,
+			Msg:        &transpSync,
 		}
 		transpPriv, err := s.node.conf.MessageRegistry.MarshalMessage(&privMsg)
 		if err != nil {
 			return err
 		}
-		return s.node.Broadcast(transpPriv)
+		go func() {
+			err := s.node.Broadcast(transpPriv)
+			if err != nil {
+				s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
+			}
+		}()
+		return nil
+		//return s.node.Broadcast(transpPriv)
 	}
 }
 
@@ -355,6 +463,9 @@ func (s *Synchronizer) updateHighQC(qc types.QuorumCert) error {
 		return xerrors.Errorf("updateHighQC: Could not find block referenced by new QC!")
 	}
 
+	// XJ: data race?
+	s.mut.Lock()
+	defer s.mut.Unlock()
 	if newBlock.View() > s.highQC.View() {
 		s.highQC = qc
 		s.logger.Debug().Msgf("HighQC updated")
@@ -364,6 +475,9 @@ func (s *Synchronizer) updateHighQC(qc types.QuorumCert) error {
 
 // updateHighTC attempts to update the highTC, but does not verify the tc first.
 func (s *Synchronizer) updateHighTC(tc types.TimeoutCert) {
+	// XJ: data race?
+	s.mut.Lock()
+	defer s.mut.Unlock()
 	if tc.View() > s.highTC.View() {
 		s.highTC = tc
 		s.logger.Debug().Msgf("HighTC updated")
