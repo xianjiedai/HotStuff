@@ -15,7 +15,7 @@ type Peer interface {
 	Service
 	Messaging
 	DataSharing
-	hs.Consensus
+	hs.HotstuffConsensus
 }
 
 // Factory is the type of function we are using to create new instances of
