@@ -201,8 +201,10 @@ func (s *Synchronizer) OnLocalTimeout(viewLocal types.View) error {
 			}
 		}()
 		return nil
+	} else {
+		s.mut.Unlock()
+
 	}
-	s.mut.Unlock()
 
 	s.logger.Debug().Msgf("OnLocalTimeout: %v", view)
 
