@@ -2,14 +2,13 @@
 package crypto
 
 import (
-	"go.dedis.ch/cs438/peer"
-	"go.dedis.ch/cs438/peer/impl/modules"
-	"go.dedis.ch/cs438/types"
+	hs "go.dedis.ch/cs438/peer/hotstuff"
+	"go.dedis.ch/cs438/peer/hotstuff/modules"
 )
 
 type crypto struct {
-	blockChain    peer.BlockChain
-	configuration peer.HotstuffConfiguration
+	blockChain    hs.BlockChain
+	configuration hs.Configuration
 
 	modules.CryptoBase
 }
@@ -21,52 +20,52 @@ func New(impl modules.CryptoBase) modules.Crypto {
 }
 
 // CreatePartialCert signs a single block and returns the partial certificate.
-func (c crypto) CreatePartialCert(block *types.Block) (cert types.PartialCert, err error) {
+func (c crypto) CreatePartialCert(block *hs.Block) (cert hs.PartialCert, err error) {
 	sig, err := c.Sign(block.ToBytes())
 	if err != nil {
-		return types.PartialCert{}, err
+		return hs.PartialCert{}, err
 	}
-	return types.NewPartialCert(sig, block.Hash()), nil
+	return hs.NewPartialCert(sig, block.Hash()), nil
 }
 
 // CreateQuorumCert creates a quorum certificate from a list of partial certificates.
-func (c crypto) CreateQuorumCert(block *types.Block, signatures []types.PartialCert) (cert types.QuorumCert, err error) {
+func (c crypto) CreateQuorumCert(block *hs.Block, signatures []hs.PartialCert) (cert hs.QuorumCert, err error) {
 	// genesis QC is always valid.
-	if block.Hash() == peer.GetGenesis().Hash() {
-		return types.NewQuorumCert(nil, 0, peer.GetGenesis().Hash()), nil
+	if block.Hash() == hs.GetGenesis().Hash() {
+		return hs.NewQuorumCert(nil, 0, hs.GetGenesis().Hash()), nil
 	}
-	sigs := make([]types.QuorumSignature, 0, len(signatures))
+	sigs := make([]hs.QuorumSignature, 0, len(signatures))
 	for _, sig := range signatures {
 		sigs = append(sigs, sig.Signature())
 	}
 	sig, err := c.Combine(sigs...)
 	if err != nil {
-		return types.QuorumCert{}, err
+		return hs.QuorumCert{}, err
 	}
-	return types.NewQuorumCert(sig, block.View(), block.Hash()), nil
+	return hs.NewQuorumCert(sig, block.View(), block.Hash()), nil
 }
 
 // CreateTimeoutCert creates a timeout certificate from a list of timeout messages.
-func (c crypto) CreateTimeoutCert(view types.View, timeouts []types.HSTimeoutMsg) (cert types.TimeoutCert, err error) {
+func (c crypto) CreateTimeoutCert(view hs.View, timeouts []hs.TimeoutMsg) (cert hs.TimeoutCert, err error) {
 	// view 0 is always valid.
 	if view == 0 {
-		return types.NewTimeoutCert(nil, 0), nil
+		return hs.NewTimeoutCert(nil, 0), nil
 	}
-	sigs := make([]types.QuorumSignature, 0, len(timeouts))
+	sigs := make([]hs.QuorumSignature, 0, len(timeouts))
 	for _, timeout := range timeouts {
 		sigs = append(sigs, timeout.ViewSignature)
 	}
 	sig, err := c.Combine(sigs...)
 	if err != nil {
-		return types.TimeoutCert{}, err
+		return hs.TimeoutCert{}, err
 	}
-	return types.NewTimeoutCert(sig, view), nil
+	return hs.NewTimeoutCert(sig, view), nil
 }
 
 // CreateAggregateQC creates an AggregateQC from the given timeout messages.
-func (c crypto) CreateAggregateQC(view types.View, timeouts []types.HSTimeoutMsg) (aggQC types.AggregateQC, err error) {
-	qcs := make(map[types.ID]types.QuorumCert)
-	sigs := make([]types.QuorumSignature, 0, len(timeouts))
+func (c crypto) CreateAggregateQC(view hs.View, timeouts []hs.TimeoutMsg) (aggQC hs.AggregateQC, err error) {
+	qcs := make(map[hs.ID]hs.QuorumCert)
+	sigs := make([]hs.QuorumSignature, 0, len(timeouts))
 	for _, timeout := range timeouts {
 		if qc, ok := timeout.SyncInfo.QC(); ok {
 			qcs[timeout.ID] = qc
@@ -77,13 +76,13 @@ func (c crypto) CreateAggregateQC(view types.View, timeouts []types.HSTimeoutMsg
 	}
 	sig, err := c.Combine(sigs...)
 	if err != nil {
-		return types.AggregateQC{}, err
+		return hs.AggregateQC{}, err
 	}
-	return types.NewAggregateQC(qcs, sig, view), nil
+	return hs.NewAggregateQC(qcs, sig, view), nil
 }
 
 // VerifyPartialCert verifies a single partial certificate.
-func (c crypto) VerifyPartialCert(cert types.PartialCert) bool {
+func (c crypto) VerifyPartialCert(cert hs.PartialCert) bool {
 	block, ok := c.blockChain.Get(cert.BlockHash())
 	if !ok {
 		return false
@@ -92,9 +91,9 @@ func (c crypto) VerifyPartialCert(cert types.PartialCert) bool {
 }
 
 // VerifyQuorumCert verifies a quorum certificate.
-func (c crypto) VerifyQuorumCert(qc types.QuorumCert) bool {
+func (c crypto) VerifyQuorumCert(qc hs.QuorumCert) bool {
 	// genesis QC is always valid.
-	if qc.BlockHash() == peer.GetGenesis().Hash() {
+	if qc.BlockHash() == hs.GetGenesis().Hash() {
 		return true
 	}
 	if qc.Signature().Participants().Len() < c.configuration.Quorum {
@@ -108,7 +107,7 @@ func (c crypto) VerifyQuorumCert(qc types.QuorumCert) bool {
 }
 
 // VerifyTimeoutCert verifies a timeout certificate.
-func (c crypto) VerifyTimeoutCert(tc types.TimeoutCert) bool {
+func (c crypto) VerifyTimeoutCert(tc hs.TimeoutCert) bool {
 	// view 0 TC is always valid.
 	if tc.View() == 0 {
 		return true
@@ -120,25 +119,25 @@ func (c crypto) VerifyTimeoutCert(tc types.TimeoutCert) bool {
 }
 
 // VerifyAggregateQC verifies the AggregateQC and returns the highQC, if valid.
-func (c crypto) VerifyAggregateQC(aggQC types.AggregateQC) (highQC types.QuorumCert, ok bool) {
-	messages := make(map[types.ID][]byte)
+func (c crypto) VerifyAggregateQC(aggQC hs.AggregateQC) (highQC hs.QuorumCert, ok bool) {
+	messages := make(map[hs.ID][]byte)
 	for id, qc := range aggQC.QCs() {
-		if highQC.View() < qc.View() || highQC == (types.QuorumCert{}) {
+		if highQC.View() < qc.View() || highQC == (hs.QuorumCert{}) {
 			highQC = qc
 		}
 		// reconstruct the TimeoutMsg to get the hash
-		messages[id] = types.HSTimeoutMsg{
+		messages[id] = hs.TimeoutMsg{
 			ID:       id,
 			View:     aggQC.View(),
-			SyncInfo: types.NewSyncInfo().WithQC(qc),
+			SyncInfo: hs.NewSyncInfo().WithQC(qc),
 		}.ToBytes()
 	}
 	if aggQC.Sig().Participants().Len() < c.configuration.Quorum {
-		return types.QuorumCert{}, false
+		return hs.QuorumCert{}, false
 	}
 	// both the batched aggQC signatures and the highQC must be verified
 	if c.BatchVerify(aggQC.Sig(), messages) && c.VerifyQuorumCert(highQC) {
 		return highQC, true
 	}
-	return types.QuorumCert{}, false
+	return hs.QuorumCert{}, false
 }

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync"
 
-	"go.dedis.ch/cs438/peer/impl/modules"
-	"go.dedis.ch/cs438/types"
+	hs "go.dedis.ch/cs438/peer/hotstuff"
+	"go.dedis.ch/cs438/peer/hotstuff/modules"
 	"golang.org/x/exp/maps"
 )
 
@@ -64,7 +64,7 @@ func (cache *cache) evict() {
 }
 
 // Sign signs a message and adds it to the cache for use during verification.
-func (cache *cache) Sign(message []byte) (sig types.QuorumSignature, err error) {
+func (cache *cache) Sign(message []byte) (sig hs.QuorumSignature, err error) {
 	sig, err = cache.impl.Sign(message)
 	if err != nil {
 		return nil, err
@@ -78,7 +78,7 @@ func (cache *cache) Sign(message []byte) (sig types.QuorumSignature, err error) 
 }
 
 // Verify verifies the given quorum signature against the message.
-func (cache *cache) Verify(signature types.QuorumSignature, message []byte) bool {
+func (cache *cache) Verify(signature hs.QuorumSignature, message []byte) bool {
 	var key strings.Builder
 	hash := sha256.Sum256(message)
 	_, _ = key.Write(hash[:])
@@ -97,11 +97,11 @@ func (cache *cache) Verify(signature types.QuorumSignature, message []byte) bool
 }
 
 // BatchVerify verifies the given quorum signature against the batch of messages.
-func (cache *cache) BatchVerify(signature types.QuorumSignature, batch map[types.ID][]byte) bool {
+func (cache *cache) BatchVerify(signature hs.QuorumSignature, batch map[hs.ID][]byte) bool {
 	// sort the list of ids from the batch map
 	ids := maps.Keys(batch)
 	slices.Sort(ids)
-	var hash types.Hash
+	var hash hs.Hash
 	hasher := sha256.New()
 	// then hash the messages in sorted order
 	for _, id := range ids {
@@ -126,7 +126,7 @@ func (cache *cache) BatchVerify(signature types.QuorumSignature, batch map[types
 }
 
 // Combine combines multiple signatures together into a single signature.
-func (cache *cache) Combine(signatures ...types.QuorumSignature) (types.QuorumSignature, error) {
+func (cache *cache) Combine(signatures ...hs.QuorumSignature) (hs.QuorumSignature, error) {
 	// we don't cache the result of this operation, because it is not guaranteed to be valid.
 	return cache.impl.Combine(signatures...)
 }

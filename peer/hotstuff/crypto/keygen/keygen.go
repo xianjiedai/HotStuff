@@ -16,10 +16,10 @@ import (
 	"os"
 	"time"
 
-	"go.dedis.ch/cs438/peer/impl/crypto/bls12"
-	ecdsacrypto "go.dedis.ch/cs438/peer/impl/crypto/ecdsa"
-	"go.dedis.ch/cs438/peer/impl/crypto/eddsa"
-	"go.dedis.ch/cs438/types"
+	hs "go.dedis.ch/cs438/peer/hotstuff"
+	"go.dedis.ch/cs438/peer/hotstuff/crypto/bls12"
+	ecdsacrypto "go.dedis.ch/cs438/peer/hotstuff/crypto/ecdsa"
+	"go.dedis.ch/cs438/peer/hotstuff/crypto/eddsa"
 )
 
 // GenerateECDSAPrivateKey returns a new ECDSA private key.
@@ -65,7 +65,7 @@ func GenerateRootCert(privateKey *ecdsa.PrivateKey) (cert *x509.Certificate, err
 }
 
 // GenerateTLSCert generates a TLS certificate for the server that is valid for the given hosts.
-func GenerateTLSCert(id types.ID, hosts []string, parent *x509.Certificate, signeeKey *ecdsa.PublicKey, signerKey *ecdsa.PrivateKey) (cert *x509.Certificate, err error) {
+func GenerateTLSCert(id hs.ID, hosts []string, parent *x509.Certificate, signeeKey *ecdsa.PublicKey, signerKey *ecdsa.PrivateKey) (cert *x509.Certificate, err error) {
 	sn, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 	if err != nil {
 		return nil, err
@@ -99,7 +99,7 @@ func GenerateTLSCert(id types.ID, hosts []string, parent *x509.Certificate, sign
 }
 
 // PrivateKeyToPEM encodes the private key in PEM format.
-func PrivateKeyToPEM(key types.PrivateKey) ([]byte, error) {
+func PrivateKeyToPEM(key hs.PrivateKey) ([]byte, error) {
 	var (
 		marshaled []byte
 		keyType   string
@@ -131,7 +131,7 @@ func PrivateKeyToPEM(key types.PrivateKey) ([]byte, error) {
 }
 
 // WritePrivateKeyFile writes a private key to the specified file.
-func WritePrivateKeyFile(key types.PrivateKey, filePath string) (err error) {
+func WritePrivateKeyFile(key hs.PrivateKey, filePath string) (err error) {
 	f, err := os.OpenFile(filePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return
@@ -152,7 +152,7 @@ func WritePrivateKeyFile(key types.PrivateKey, filePath string) (err error) {
 }
 
 // PublicKeyToPEM encodes the public key in PEM format.
-func PublicKeyToPEM(key types.PublicKey) ([]byte, error) {
+func PublicKeyToPEM(key hs.PublicKey) ([]byte, error) {
 	var (
 		marshaled []byte
 		keyType   string
@@ -184,7 +184,7 @@ func PublicKeyToPEM(key types.PublicKey) ([]byte, error) {
 }
 
 // WritePublicKeyFile writes a public key to the specified file.
-func WritePublicKeyFile(key types.PublicKey, filePath string) (err error) {
+func WritePublicKeyFile(key hs.PublicKey, filePath string) (err error) {
 	f, err := os.OpenFile(filePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
 		return
@@ -227,7 +227,7 @@ func WriteCertFile(cert *x509.Certificate, file string) (err error) {
 }
 
 // ParsePrivateKey parses a PEM encoded private key.
-func ParsePrivateKey(buf []byte) (key types.PrivateKey, err error) {
+func ParsePrivateKey(buf []byte) (key hs.PrivateKey, err error) {
 	b, _ := pem.Decode(buf)
 	switch b.Type {
 	case ecdsacrypto.PrivateKeyFileType:
@@ -256,7 +256,7 @@ func ParsePrivateKey(buf []byte) (key types.PrivateKey, err error) {
 }
 
 // ReadPrivateKeyFile reads a private key from the specified file.
-func ReadPrivateKeyFile(keyFile string) (key types.PrivateKey, err error) {
+func ReadPrivateKeyFile(keyFile string) (key hs.PrivateKey, err error) {
 	b, err := os.ReadFile(keyFile)
 	if err != nil {
 		return nil, err
@@ -265,7 +265,7 @@ func ReadPrivateKeyFile(keyFile string) (key types.PrivateKey, err error) {
 }
 
 // ParsePublicKey parses a PEM encoded public key
-func ParsePublicKey(buf []byte) (key types.PublicKey, err error) {
+func ParsePublicKey(buf []byte) (key hs.PublicKey, err error) {
 	b, _ := pem.Decode(buf)
 	if b == nil {
 		return nil, fmt.Errorf("failed to decode PEM block")
@@ -292,7 +292,7 @@ func ParsePublicKey(buf []byte) (key types.PublicKey, err error) {
 }
 
 // ReadPublicKeyFile reads a public key from the specified file.
-func ReadPublicKeyFile(keyFile string) (key types.PublicKey, err error) {
+func ReadPublicKeyFile(keyFile string) (key hs.PublicKey, err error) {
 	b, err := os.ReadFile(keyFile)
 	if err != nil {
 		return nil, err
@@ -333,7 +333,7 @@ type KeyChain struct {
 }
 
 // GenerateKeyChain generates keys and certificates for a replica.
-func GenerateKeyChain(id types.ID, validFor []string, crypto string, ca *x509.Certificate, caKey *ecdsa.PrivateKey) (KeyChain, error) {
+func GenerateKeyChain(id hs.ID, validFor []string, crypto string, ca *x509.Certificate, caKey *ecdsa.PrivateKey) (KeyChain, error) {
 	ecdsaKey, err := GenerateECDSAPrivateKey()
 	if err != nil {
 		return KeyChain{}, err
@@ -350,8 +350,8 @@ func GenerateKeyChain(id types.ID, validFor []string, crypto string, ca *x509.Ce
 
 	certPEM := CertToPEM(cert)
 
-	var privateKey types.PrivateKey
-	var publicKey types.PublicKey
+	var privateKey hs.PrivateKey
+	var publicKey hs.PublicKey
 	switch crypto {
 	case "ecdsa":
 		privateKey = ecdsaKey

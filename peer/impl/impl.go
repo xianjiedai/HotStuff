@@ -15,6 +15,7 @@ import (
 	"github.com/rs/xid"
 	"github.com/rs/zerolog"
 	"go.dedis.ch/cs438/peer"
+	hs "go.dedis.ch/cs438/peer/hotstuff"
 	"go.dedis.ch/cs438/storage"
 	"go.dedis.ch/cs438/transport"
 	"go.dedis.ch/cs438/types"
@@ -98,10 +99,10 @@ func NewPeer(conf peer.Configuration) peer.Peer {
 	conf.MessageRegistry.RegisterMessageCallback(types.PaxosPromiseMessage{}, PaxosPromiseCallback(result))
 	conf.MessageRegistry.RegisterMessageCallback(types.PaxosAcceptMessage{}, PaxosAcceptCallback(result))
 	conf.MessageRegistry.RegisterMessageCallback(types.TLCMessage{}, TLCMessageCallback(result))
-	conf.MessageRegistry.RegisterMessageCallback(types.HSProposeMsg{}, HSProposeCallback(result))
-	conf.MessageRegistry.RegisterMessageCallback(types.HSVoteMsg{}, HSVoteCallback(result))
-	conf.MessageRegistry.RegisterMessageCallback(types.HSTimeoutMsg{}, HSTimeoutCallback(result))
-	conf.MessageRegistry.RegisterMessageCallback(types.HSNewViewMsg{}, HSNewViewCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(hs.ProposeMsg{}, HSProposeCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(hs.VoteMsg{}, HSVoteCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(hs.TimeoutMsg{}, HSTimeoutCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(hs.NewViewMsg{}, HSNewViewCallback(result))
 
 	return result
 }

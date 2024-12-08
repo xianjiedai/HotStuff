@@ -3,6 +3,7 @@ package peer
 import (
 	"time"
 
+	hs "go.dedis.ch/cs438/peer/hotstuff"
 	"go.dedis.ch/cs438/registry"
 	"go.dedis.ch/cs438/storage"
 	"go.dedis.ch/cs438/transport"
@@ -14,7 +15,7 @@ type Peer interface {
 	Service
 	Messaging
 	DataSharing
-	HotstuffConsensus
+	hs.Consensus
 }
 
 // Factory is the type of function we are using to create new instances of
@@ -83,7 +84,7 @@ type Configuration struct {
 	PaxosProposerRetry time.Duration
 
 	// Contains all necessary configuration for hotstuff
-	HotstuffConfiguration HotstuffConfiguration
+	HotstuffConfiguration hs.Configuration
 }
 
 // Backoff describes parameters for a backoff algorithm. The initial time must

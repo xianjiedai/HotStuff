@@ -10,10 +10,9 @@ import (
 
 	bls12 "github.com/kilic/bls12-381"
 	"github.com/rs/zerolog"
-	"go.dedis.ch/cs438/peer"
-	"go.dedis.ch/cs438/peer/impl/crypto"
-	"go.dedis.ch/cs438/peer/impl/modules"
-	"go.dedis.ch/cs438/types"
+	hs "go.dedis.ch/cs438/peer/hotstuff"
+	"go.dedis.ch/cs438/peer/hotstuff/crypto"
+	"go.dedis.ch/cs438/peer/hotstuff/modules"
 )
 
 
@@ -83,7 +82,7 @@ func GeneratePrivateKey() (*PrivateKey, error) {
 }
 
 // Public returns the public key associated with this private key.
-func (priv *PrivateKey) Public() types.PublicKey {
+func (priv *PrivateKey) Public() hs.PublicKey {
 	p := &bls12.PointG1{}
 	// The public key is the secret key multiplied by the generator G1
 	return &PublicKey{p: bls12.NewG1().MulScalarBig(p, &bls12.G1One, priv.p)}
@@ -119,7 +118,7 @@ func (agg *AggregateSignature) ToBytes() []byte {
 }
 
 // Participants returns the IDs of replicas who participated in the threshold signature.
-func (agg AggregateSignature) Participants() types.IDSet {
+func (agg AggregateSignature) Participants() hs.IDSet {
 	return &agg.participants
 }
 
@@ -128,9 +127,9 @@ func (agg AggregateSignature) Bitfield() crypto.Bitfield {
 	return agg.participants
 }
 
-func firstParticipant(participants types.IDSet) types.ID {
-	id := types.ID(0)
-	participants.RangeWhile(func(i types.ID) bool {
+func firstParticipant(participants hs.IDSet) hs.ID {
+	id := hs.ID(0)
+	participants.RangeWhile(func(i hs.ID) bool {
 		id = i
 		return false
 	})
@@ -138,7 +137,7 @@ func firstParticipant(participants types.IDSet) types.ID {
 }
 
 type bls12Base struct {
-	configuration peer.HotstuffConfiguration
+	configuration hs.Configuration
 	logger        zerolog.Logger
 
 	mut sync.RWMutex
@@ -158,7 +157,7 @@ func (bls *bls12Base) privateKey() *PrivateKey {
 	return bls.configuration.PrivateKey.(*PrivateKey)
 }
 
-func (bls *bls12Base) publicKey(id types.ID) (pubKey *PublicKey, ok bool) {
+func (bls *bls12Base) publicKey(id hs.ID) (pubKey *PublicKey, ok bool) {
 	if replica, ok := bls.configuration.Replicas[id]; ok {
 		if replica.ID != bls.configuration.ID && !bls.checkPop(replica) {
 			bls.logger.Warn().Msgf("Invalid POP for replica %d", id)
@@ -219,7 +218,7 @@ func (bls *bls12Base) popVerify(pubKey *PublicKey, proof *bls12.PointG2) bool {
 	return bls.coreVerify(pubKey, pubKey.ToBytes(), proof, domainPOP)
 }
 
-func (bls *bls12Base) checkPop(replica peer.Replica) (valid bool) {
+func (bls *bls12Base) checkPop(replica hs.Replica) (valid bool) {
 	defer func() {
 		if !valid {
 			bls.logger.Warn().Msgf("Invalid proof-of-possession for replica %d", replica.ID)
@@ -305,7 +304,7 @@ func (bls *bls12Base) fastAggregateVerify(publicKeys []*PublicKey, message []byt
 }
 
 // Sign creates a cryptographic signature of the given messsage.
-func (bls *bls12Base) Sign(message []byte) (signature types.QuorumSignature, err error) {
+func (bls *bls12Base) Sign(message []byte) (signature hs.QuorumSignature, err error) {
 	p, err := bls.coreSign(message, domain)
 	if err != nil {
 		return nil, fmt.Errorf("bls12: coreSign failed: %w", err)
@@ -316,7 +315,7 @@ func (bls *bls12Base) Sign(message []byte) (signature types.QuorumSignature, err
 }
 
 // Combine combines multiple signatures into a single signature.
-func (bls *bls12Base) Combine(signatures ...types.QuorumSignature) (combined types.QuorumSignature, err error) {
+func (bls *bls12Base) Combine(signatures ...hs.QuorumSignature) (combined hs.QuorumSignature, err error) {
 	if len(signatures) < 2 {
 		return nil, crypto.ErrCombineMultiple
 	}
@@ -326,7 +325,7 @@ func (bls *bls12Base) Combine(signatures ...types.QuorumSignature) (combined typ
 	var participants crypto.Bitfield
 	for _, sig1 := range signatures {
 		if sig2, ok := sig1.(*AggregateSignature); ok {
-			sig2.participants.RangeWhile(func(id types.ID) bool {
+			sig2.participants.RangeWhile(func(id hs.ID) bool {
 				if participants.Contains(id) {
 					err = crypto.ErrCombineOverlap
 					return false
@@ -346,7 +345,7 @@ func (bls *bls12Base) Combine(signatures ...types.QuorumSignature) (combined typ
 }
 
 // Verify verifies the given quorum signature against the message.
-func (bls *bls12Base) Verify(signature types.QuorumSignature, message []byte) bool {
+func (bls *bls12Base) Verify(signature hs.QuorumSignature, message []byte) bool {
 	s, ok := signature.(*AggregateSignature)
 	if !ok {
 		bls.logger.Panic().Msgf("cannot verify signature of incompatible type %T (expected %T)", signature, s)
@@ -366,7 +365,7 @@ func (bls *bls12Base) Verify(signature types.QuorumSignature, message []byte) bo
 
 	// else if l > 1:
 	pks := make([]*PublicKey, 0, n)
-	s.Participants().RangeWhile(func(id types.ID) bool {
+	s.Participants().RangeWhile(func(id hs.ID) bool {
 		pk, ok := bls.publicKey(id)
 		if ok {
 			pks = append(pks, pk)
@@ -382,7 +381,7 @@ func (bls *bls12Base) Verify(signature types.QuorumSignature, message []byte) bo
 }
 
 // BatchVerify verifies the given quorum signature against the batch of messages.
-func (bls *bls12Base) BatchVerify(signature types.QuorumSignature, batch map[types.ID][]byte) bool {
+func (bls *bls12Base) BatchVerify(signature hs.QuorumSignature, batch map[hs.ID][]byte) bool {
 	s, ok := signature.(*AggregateSignature)
 	if !ok {
 		bls.logger.Panic().Msgf("cannot verify incompatible signature type %T (expected %T)", signature, s)

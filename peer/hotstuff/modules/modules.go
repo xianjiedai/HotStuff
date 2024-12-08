@@ -3,8 +3,7 @@ package modules
 import (
 	"context"
 
-	"go.dedis.ch/cs438/peer"
-	"go.dedis.ch/cs438/types"
+	hs "go.dedis.ch/cs438/peer/hotstuff"
 )
 
 // Module interfaces
@@ -12,7 +11,7 @@ import (
 // LeaderRotation implements a leader rotation scheme.
 type LeaderRotation interface {
 	// GetLeader returns the id of the leader in the given view.
-	GetLeader(types.View) types.ID
+	GetLeader(hs.View) hs.ID
 }
 
 
@@ -20,20 +19,20 @@ type LeaderRotation interface {
 type Synchronizer interface {
 	// AdvanceView attempts to advance to the next view using the given QC.
 	// qc must be either a regular quorum certificate, or a timeout certificate.
-	AdvanceView(types.SyncInfo) error
+	AdvanceView(hs.SyncInfo) error
 	// View returns the current view.
-	View() types.View
+	View() hs.View
 	// HighQC returns the highest known QC.
-	HighQC() types.QuorumCert
+	HighQC() hs.QuorumCert
 	// Start starts the synchronizer with the given context.
 	Start(context.Context) error
 	// OnLocalTimeout is called when a local timeout happens.
 	OnLocalTimeout() error
 	// OnRemoteTimeout handles an incoming timeout from a remote replica.
-	OnRemoteTimeout(timeout types.HSTimeoutMsg) error
+	OnRemoteTimeout(timeout hs.TimeoutMsg) error
 	// OnNewView handles an incoming consensus.NewViewMsg
-	OnNewView(newView types.HSNewViewMsg) error
+	OnNewView(newView hs.NewViewMsg) error
 
 	// initialize with other modules
-	Init(node any, blkChain peer.BlockChain, synchronizer peer.Consensus, leaderRotation LeaderRotation)
+	Init(node any, blkChain hs.BlockChain, synchronizer hs.Consensus, leaderRotation LeaderRotation)
 }
