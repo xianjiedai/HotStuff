@@ -41,6 +41,14 @@ func (n *node) SetHSCommand(cmd hs.Command) {
 	n.hotstuff.waitingCommands[cmd] = struct{}{}
 }
 
+func (n *node) TryPropose(cert hs.SyncInfo) error {
+	err := n.Propose(cert)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
 // Get retrieves a block given its hash, attempting to fetching it from other replicas if necessary.
 func (n *node) Get(hash hs.Hash) (*hs.Block, bool) {
 	return n.hotstuff.blockChain.Get(hash)

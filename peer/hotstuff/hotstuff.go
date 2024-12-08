@@ -27,6 +27,8 @@ type BlockChain interface {
 type HotstuffConsensus interface {
 	SetHSCommand(Command)
 
+	TryPropose(SyncInfo) error
+
 	// Get retrieves a block given its hash, attempting to fetching it from other replicas if necessary.
 	Get(Hash) (*Block, bool)
 
