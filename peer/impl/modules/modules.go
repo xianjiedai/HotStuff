@@ -24,6 +24,8 @@ type Synchronizer interface {
 	View() types.View
 	// HighQC returns the highest known QC.
 	HighQC() types.QuorumCert
+	// HighTC returns the highest known TC.
+	HighTC() types.TimeoutCert
 	// Start starts the synchronizer with the given context.
 	Start(context.Context) error
 	// OnLocalTimeout is called when a local timeout happens.
@@ -34,5 +36,5 @@ type Synchronizer interface {
 	OnNewView(newView types.HSNewViewMsg) error
 
 	// initialize with other modules
-	Init(node any, blkChain peer.BlockChain, synchronizer peer.Consensus, leaderRotation LeaderRotation)
+	Init(node any, blkChain peer.BlockChain, synchronizer peer.Consensus, leaderRotation LeaderRotation, crp Crypto)
 }

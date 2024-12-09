@@ -1,6 +1,7 @@
 package peer
 
 import (
+	"go.dedis.ch/cs438/types"
 	"time"
 
 	"go.dedis.ch/cs438/registry"
@@ -15,6 +16,7 @@ type Peer interface {
 	Messaging
 	DataSharing
 	HotstuffConsensus
+	HTTest
 }
 
 // Factory is the type of function we are using to create new instances of
@@ -97,4 +99,13 @@ type Backoff struct {
 	Initial time.Duration
 	Factor  uint
 	Retry   uint
+}
+
+type HTTest interface {
+	GetSyncView() types.View
+	TestAdvanceView(syncInfo types.SyncInfo) error
+	SignMsg(message []byte) (signature types.QuorumSignature, err error)
+	CreateTC(view types.View, timeouts []types.HSTimeoutMsg) (cert types.TimeoutCert, err error)
+	GetSyncHighTC() types.TimeoutCert
+	GetNextLeader(view types.View) types.ID
 }
