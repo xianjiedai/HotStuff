@@ -3,8 +3,8 @@ package unit
 import (
 	"github.com/stretchr/testify/require"
 	z "go.dedis.ch/cs438/internal/testing"
+	hs "go.dedis.ch/cs438/peer/hotstuff"
 	"go.dedis.ch/cs438/transport/channel"
-	"go.dedis.ch/cs438/types"
 	"testing"
 	"time"
 )
@@ -69,39 +69,39 @@ func Test_HT_AdvanceTC(t *testing.T) {
 	// create TC for a quorum of timeout smg
 	fakeViewNum := 8
 
-	timeoutList := make([]types.HSTimeoutMsg, 0, uint(nrNodes-(nrNodes-1)/3))
+	timeoutList := make([]hs.TimeoutMsg, 0, uint(nrNodes-(nrNodes-1)/3))
 	for i := 0; i < nrNodes; i++ {
-		sig, err := nodes[i].Peer.SignMsg(types.View(fakeViewNum).ToBytes())
+		sig, err := nodes[i].Peer.SignMsg(hs.View(fakeViewNum).ToBytes())
 		require.NoError(t, err)
-		timeoutMsg := types.HSTimeoutMsg{
-			ID:            types.ID(i),
-			View:          types.View(fakeViewNum),
-			SyncInfo:      types.NewSyncInfo(),
+		timeoutMsg := hs.TimeoutMsg{
+			ID:            hs.ID(i),
+			View:          hs.View(fakeViewNum),
+			SyncInfo:      hs.NewSyncInfo(),
 			ViewSignature: sig,
 		}
 		timeoutList = append(timeoutList, timeoutMsg)
 	}
-	tc, err := node0.Peer.CreateTC(types.View(fakeViewNum), timeoutList)
+	tc, err := node0.Peer.CreateTC(hs.View(fakeViewNum), timeoutList)
 	require.NoError(t, err)
 
 	// call AdvanceView
-	err = node1.Peer.TestAdvanceView(types.NewSyncInfo().WithTC(tc))
+	err = node1.Peer.TestAdvanceView(hs.NewSyncInfo().WithTC(tc))
 	require.NoError(t, err)
 
 	time.Sleep(time.Second * 2)
 
 	// synchronizer must have the same view number as fakeViewNum + 1
 	// since received a valid TC for the first time
-	require.Equal(t, types.View(fakeViewNum+1), node1.Peer.GetSyncView())
+	require.Equal(t, hs.View(fakeViewNum+1), node1.Peer.GetSyncView())
 
 	// synchronizer must have the latest TC
-	require.Equal(t, types.View(fakeViewNum), node1.Peer.GetSyncHighTC().View())
+	require.Equal(t, hs.View(fakeViewNum), node1.Peer.GetSyncHighTC().View())
 	require.Equal(t, tc.Signature(), node1.Peer.GetSyncHighTC().Signature())
 
 	// synchronizer must have sent a latest newview msg to next leader
 	n1Outs := node1.GetOuts()
 	require.LessOrEqual(t, 1, len(n1Outs))
-	require.Equal(t, types.ID(1), node1.Peer.GetNextLeader(types.View(fakeViewNum+1)))
+	require.Equal(t, hs.ID(1), node1.Peer.GetNextLeader(hs.View(fakeViewNum+1)))
 
 }
 

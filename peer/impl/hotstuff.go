@@ -2,6 +2,7 @@ package impl
 
 import (
 	"fmt"
+	"go.dedis.ch/cs438/peer/hotstuff/crypto/ecdsa"
 	"strconv"
 	"sync"
 
@@ -60,14 +61,14 @@ func (n *node) Extends(block, target *hs.Block) bool {
 
 // ------------------------ PUBLIC INTERFACE -------------------------------------------
 
-func hotstuffNew(node *node) Hotstuff {
+func hotstuffNew(node *node) *Hotstuff {
 	cryptoIns := crypto.New(ecdsa.New(node.conf.HotstuffConfiguration))
 	leader := &RRLeader{n: node.conf.HotstuffConfiguration.N}
 	chainedHS := NewChainedHS(!node.conf.HotstuffConfiguration.UseTwoChain)
 	blockChain := hs.NewHSStore()
-	synchronizer := NewSync(node.conf.HotstuffConfiguration.ViewTimeout)
+	synchronizer := NewSync(node.conf.HotstuffConfiguration.ViewTimeout, node)
 
-	return Hotstuff{
+	return &Hotstuff{
 		waitingCommands: make(map[hs.Command]struct{}),
 		conf:            node.conf.HotstuffConfiguration,
 		log:             node.log,
@@ -80,8 +81,8 @@ func hotstuffNew(node *node) Hotstuff {
 }
 
 func (hs *Hotstuff) hotstuffInit() {
-	hs.impl.Init(hs.node.log, hs.blockChain, hs.synchronizer)
-	hs.synchronizer.Init(hs.node, hs.blockChain, hs, hs.leaderRotation, hs.crypto)
+	hs.chainedHS.Init(hs.log, hs.blockChain, hs.synchronizer)
+	hs.synchronizer.Init(hs.blockChain, hs.leaderRotation, hs.crypto)
 }
 
 func (hs *Hotstuff) getNextCommand() (hs.Command, bool) {
@@ -359,7 +360,6 @@ func (hot *Hotstuff) verifyCert(cert hs.PartialCert, block *hs.Block) error {
 
 	return hot.synchronizer.OnNewView(hs.NewViewMsg{ID: hot.conf.ID, SyncInfo: hs.NewSyncInfo().WithQC(qc)})
 }
-
 
 // ------------------------------- VOTER -----------------------------------------------------
 

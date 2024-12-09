@@ -35,5 +35,5 @@ type Synchronizer interface {
 	OnNewView(newView hs.NewViewMsg) error
 
 	// initialize with other modules
-	Init(node any, blkChain hs.BlockChain, synchronizer hs.Consensus, leaderRotation LeaderRotation, crp Crypto)
+	Init(blkChain hs.BlockChain, leaderRotation LeaderRotation, crp Crypto)
 }

@@ -105,7 +105,7 @@ type HTTest interface {
 	GetSyncView() hs.View
 	TestAdvanceView(syncInfo hs.SyncInfo) error
 	SignMsg(message []byte) (signature hs.QuorumSignature, err error)
-	CreateTC(view hs.View, timeouts []hs.TimeoutMsg) (cert types.TimeoutCert, err error)
+	CreateTC(view hs.View, timeouts []hs.TimeoutMsg) (cert hs.TimeoutCert, err error)
 	GetSyncHighTC() hs.TimeoutCert
 	GetNextLeader(view hs.View) hs.ID
 }

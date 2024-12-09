@@ -17,8 +17,8 @@ import (
 
 // Synchronizer synchronizes replicas to the same view.
 type Synchronizer struct {
-	blockChain     hs.BlockChain
-	consensus      hs.Consensus
+	blockChain hs.BlockChain
+	//consensus      hs.Consensus
 	crypto         modules.Crypto
 	configuration  hs.Configuration
 	leaderRotation modules.LeaderRotation
@@ -57,8 +57,9 @@ func (s *Synchronizer) InitModule() {
 }
 
 // New creates a new Synchronizer.
-func NewSync(viewDuration time.Duration) modules.Synchronizer {
+func NewSync(viewDuration time.Duration, n *node) modules.Synchronizer {
 	return &Synchronizer{
+		node:        n,
 		currentView: 1,
 
 		duration: viewDuration,
@@ -68,11 +69,10 @@ func NewSync(viewDuration time.Duration) modules.Synchronizer {
 	}
 }
 
-func (s *Synchronizer) Init(n any, blkChain hs.BlockChain, consensus hs.Consensus, leaderRotation modules.LeaderRotation, crp modules.Crypto) {
-	s.node = n.(*node)
-	s.logger = n.(*node).log
+func (s *Synchronizer) Init(blkChain hs.BlockChain, leaderRotation modules.LeaderRotation, crp modules.Crypto) {
+	s.logger = s.node.log
 	s.blockChain = blkChain
-	s.consensus = consensus
+	//s.consensus = consensus
 	s.leaderRotation = leaderRotation
 	// TODO XJ: double-check when to call InitModule()
 	s.crypto = crp
@@ -123,7 +123,7 @@ func (s *Synchronizer) Start(ctx context.Context) error {
 
 	// start the initial proposal
 	if view := s.View(); view == 1 && s.leaderRotation.GetLeader(view) == s.configuration.ID {
-		return s.consensus.Propose(s.SyncInfo())
+		return s.node.Propose(s.SyncInfo())
 	}
 	return nil
 }
@@ -240,7 +240,7 @@ func (s *Synchronizer) OnLocalTimeout(viewLocal hs.View) error {
 	s.mut.Unlock()
 
 	// stop voting for current view
-	s.consensus.StopVoting(view)
+	s.node.hotstuff.StopVoting(view)
 
 	// TODO XI: Broadcast TimoutMSG to all peers
 	transpTimeout, err := s.node.conf.MessageRegistry.MarshalMessage(&timeoutMsg)
@@ -432,7 +432,7 @@ func (s *Synchronizer) AdvanceView(syncInfo hs.SyncInfo) error {
 
 	leader := s.leaderRotation.GetLeader(newView)
 	if leader == s.configuration.ID {
-		return s.consensus.Propose(syncInfo)
+		return s.node.Propose(syncInfo)
 	} else {
 		syncMsg := hs.NewViewMsg{ID: s.configuration.ID, SyncInfo: syncInfo}
 		transpSync, err := s.node.conf.MessageRegistry.MarshalMessage(&syncMsg)

@@ -145,7 +145,7 @@ type bls12Base struct {
 }
 
 // New returns a new instance of the BLS12 CryptoBase implementation.
-func New(conf peer.HotstuffConfiguration) modules.CryptoBase {
+func New(conf hs.Configuration) modules.CryptoBase {
 	return &bls12Base{
 		popCache:      make(map[string]bool),
 		configuration: conf,

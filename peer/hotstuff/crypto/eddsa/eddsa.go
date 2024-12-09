@@ -11,7 +11,6 @@ import (
 	"go.dedis.ch/cs438/peer/hotstuff/modules"
 )
 
-
 const (
 	// PrivateKeyFileType is the PEM type for a private key.
 	PrivateKeyFileType = "EDDSA PRIVATE KEY"
@@ -22,7 +21,7 @@ const (
 var (
 	_ hs.QuorumSignature = (*crypto.Multi[*Signature])(nil)
 	_ hs.IDSet           = (*crypto.Multi[*Signature])(nil)
-	_ crypto.Signature         = (*Signature)(nil)
+	_ crypto.Signature   = (*Signature)(nil)
 )
 
 // Signature is an EDDSA signature.
@@ -55,10 +54,9 @@ type eddsaBase struct {
 }
 
 // New returns a new instance of the EDDSA CryptoBase implementation.
-func New() modules.CryptoBase {
-	return &eddsaBase{}
+func New(conf hs.Configuration) modules.CryptoBase {
+	return &eddsaBase{configuration: conf}
 }
-
 
 func (ed *eddsaBase) privateKey() ed25519.PrivateKey {
 	return ed.configuration.PrivateKey.(ed25519.PrivateKey)
