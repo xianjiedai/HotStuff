@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
+	"go.dedis.ch/cs438/peer/impl/modules"
 	"math/big"
 
 	"github.com/rs/zerolog"
@@ -13,8 +14,6 @@ import (
 	"go.dedis.ch/cs438/peer/impl/crypto"
 	"go.dedis.ch/cs438/types"
 )
-
-
 
 const (
 	// PrivateKeyFileType is the PEM type for a private key.
@@ -26,7 +25,7 @@ const (
 var (
 	_ types.QuorumSignature = (*crypto.Multi[*Signature])(nil)
 	_ types.IDSet           = (*crypto.Multi[*Signature])(nil)
-	_ crypto.Signature         = (*Signature)(nil)
+	_ crypto.Signature      = (*Signature)(nil)
 )
 
 // Signature is an ECDSA signature.
@@ -69,7 +68,12 @@ type ecdsaBase struct {
 	logger        zerolog.Logger
 }
 
-
+// New returns a new instance of the BLS12 CryptoBase implementation.
+func New(conf peer.HotstuffConfiguration) modules.CryptoBase {
+	return &ecdsaBase{
+		configuration: conf,
+	}
+}
 
 func (ec *ecdsaBase) privateKey() *ecdsa.PrivateKey {
 	return ec.configuration.PrivateKey.(*ecdsa.PrivateKey)

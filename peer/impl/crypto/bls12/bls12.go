@@ -16,7 +16,6 @@ import (
 	"go.dedis.ch/cs438/types"
 )
 
-
 const (
 	// PrivateKeyFileType is the PEM type for a private key.
 	PrivateKeyFileType = "BLS12-381 PRIVATE KEY"
@@ -147,12 +146,12 @@ type bls12Base struct {
 }
 
 // New returns a new instance of the BLS12 CryptoBase implementation.
-func New() modules.CryptoBase {
+func New(conf peer.HotstuffConfiguration) modules.CryptoBase {
 	return &bls12Base{
-		popCache: make(map[string]bool),
+		popCache:      make(map[string]bool),
+		configuration: conf,
 	}
 }
-
 
 func (bls *bls12Base) privateKey() *PrivateKey {
 	return bls.configuration.PrivateKey.(*PrivateKey)

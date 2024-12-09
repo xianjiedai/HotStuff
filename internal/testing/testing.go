@@ -156,7 +156,7 @@ type configTemplate struct {
 func newConfigTemplate(index int, hotstuffConf []peer.HotstuffConfiguration) configTemplate {
 	hotstuffConfiguration := peer.HotstuffConfiguration{}
 
-	if len(hotstuffConf) > 0 && len(hotstuffConf) < index {
+	if len(hotstuffConf) > 0 && len(hotstuffConf) >= index {
 		hotstuffConfiguration = hotstuffConf[index]
 	}
 
@@ -199,27 +199,28 @@ func newConfigTemplate(index int, hotstuffConf []peer.HotstuffConfiguration) con
 func NewHotstuffTemplate(t *testing.T, n int) []peer.HotstuffConfiguration {
 	keys := make([]types.PrivateKey, 0, n)
 	replicas := make(map[types.ID]peer.Replica)
-	
+
 	for i := 0; i < n; i++ {
 		keys = append(keys, GenerateECDSAKey(t))
+
 		replicas[types.ID(i)] = peer.Replica{
-			ID:      types.ID(i),
+			ID:        types.ID(i),
 			PublicKey: keys[i].Public(),
-			Metadata: map[string]string{},
+			Metadata:  map[string]string{},
 		}
 	}
 
 	configs := make([]peer.HotstuffConfiguration, 0, n)
 	for i := 0; i < n; i++ {
 		configs = append(configs, peer.HotstuffConfiguration{
-			ID: types.ID(i),
-			PrivateKey: keys[i],
-			N: n,
-			Quorum: n - (n - 1) / 3,
-			Replicas: replicas,
-			UseTwoChain: false,
+			ID:           types.ID(i),
+			PrivateKey:   keys[i],
+			N:            n,
+			Quorum:       n - (n-1)/3,
+			Replicas:     replicas,
+			UseTwoChain:  false,
 			NetworkDelay: 10 * time.Microsecond,
-			ViewTimeout: 5 * time.Second,
+			ViewTimeout:  5 * time.Second,
 		})
 	}
 	return configs
@@ -368,7 +369,6 @@ func WithHotstuffViewTimeout(viewDuration time.Duration) Option {
 	}
 }
 
-
 // NewTestNode returns a new test node.
 func NewTestNode(t require.TestingT, f peer.Factory, trans transport.Transport,
 	addr string, opts ...Option) TestNode {
@@ -415,7 +415,6 @@ func NewTestNode(t require.TestingT, f peer.Factory, trans transport.Transport,
 		socket: socket,
 	}
 }
-
 
 // NewHotstuffTestNode returns a new test node.
 func NewHotstuffTestNode(t require.TestingT, f peer.Factory, trans transport.Transport,
