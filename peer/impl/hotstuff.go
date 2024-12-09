@@ -2,41 +2,38 @@ package impl
 
 import (
 	"fmt"
-	"go.dedis.ch/cs438/peer/impl/crypto/ecdsa"
 	"strconv"
 	"sync"
-	"time"
 
 	"github.com/rs/zerolog"
-	"go.dedis.ch/cs438/peer"
-	"go.dedis.ch/cs438/peer/impl/crypto"
-	"go.dedis.ch/cs438/peer/impl/modules"
+	hs "go.dedis.ch/cs438/peer/hotstuff"
+	"go.dedis.ch/cs438/peer/hotstuff/crypto"
+	"go.dedis.ch/cs438/peer/hotstuff/modules"
 	"go.dedis.ch/cs438/types"
 	"golang.org/x/xerrors"
 )
 
 type Hotstuff struct {
-	node *node
+	chainedHS Rules
 
-	impl Rules
-
-	conf       peer.HotstuffConfiguration
-	blockChain peer.BlockChain
+	conf       hs.Configuration
+	blockChain hs.BlockChain
+	log        zerolog.Logger
 
 	crypto         modules.Crypto
 	leaderRotation modules.LeaderRotation
 	synchronizer   modules.Synchronizer
 
 	sync.Mutex
-	waitingCommands map[types.Command]struct{}
-	lastVote        types.View
+	waitingCommands map[hs.Command]struct{}
+	lastVote        hs.View
 
-	bExec         *types.Block
-	verifiedVotes map[types.Hash][]types.PartialCert // verified votes that could become a QC
+	bExec         *hs.Block
+	verifiedVotes map[hs.Hash][]hs.PartialCert // verified votes that could become a QC
 }
 
 // ------------------------ PUBLIC INTERFACE -------------------------------------------
-func (n *node) SetHSCommand(cmd types.Command) {
+func (n *node) SetHSCommand(cmd hs.Command) {
 	n.hotstuff.Lock()
 	defer n.hotstuff.Unlock()
 
@@ -44,12 +41,20 @@ func (n *node) SetHSCommand(cmd types.Command) {
 }
 
 // Get retrieves a block given its hash, attempting to fetching it from other replicas if necessary.
-func (n *node) Get(hash types.Hash) (*types.Block, bool) {
+func (n *node) TryPropose(cert hs.SyncInfo) error {
+	err := n.Propose(cert)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func (n *node) Get(hash hs.Hash) (*hs.Block, bool) {
 	return n.hotstuff.blockChain.Get(hash)
 }
 
 // Extends checks if the given block extends the branch of the target hash.
-func (n *node) Extends(block, target *types.Block) bool {
+func (n *node) Extends(block, target *hs.Block) bool {
 	return n.hotstuff.blockChain.Extends(block, target)
 }
 
@@ -58,17 +63,17 @@ func (n *node) Extends(block, target *types.Block) bool {
 func hotstuffNew(node *node) Hotstuff {
 	cryptoIns := crypto.New(ecdsa.New(node.conf.HotstuffConfiguration))
 	leader := &RRLeader{n: node.conf.HotstuffConfiguration.N}
-	impl := NewImpl(!node.conf.HotstuffConfiguration.UseTwoChain)
-	blockChain := NewHSStore()
+	chainedHS := NewChainedHS(!node.conf.HotstuffConfiguration.UseTwoChain)
+	blockChain := hs.NewHSStore()
 	synchronizer := NewSync(node.conf.HotstuffConfiguration.ViewTimeout)
 
 	return Hotstuff{
-		node:            node,
-		waitingCommands: make(map[types.Command]struct{}),
+		waitingCommands: make(map[hs.Command]struct{}),
 		conf:            node.conf.HotstuffConfiguration,
+		log:             node.log,
 		crypto:          cryptoIns,
 		leaderRotation:  leader,
-		impl:            impl,
+		chainedHS:       chainedHS,
 		blockChain:      blockChain,
 		synchronizer:    synchronizer,
 	}
@@ -79,7 +84,7 @@ func (hs *Hotstuff) hotstuffInit() {
 	hs.synchronizer.Init(hs.node, hs.blockChain, hs, hs.leaderRotation, hs.crypto)
 }
 
-func (hs *Hotstuff) getNextCommand() (types.Command, bool) {
+func (hs *Hotstuff) getNextCommand() (hs.Command, bool) {
 	hs.Lock()
 	defer hs.Unlock()
 
@@ -90,143 +95,145 @@ func (hs *Hotstuff) getNextCommand() (types.Command, bool) {
 	return "", false
 }
 
-func (hs *Hotstuff) CommittedBlock() *types.Block {
-	hs.Lock()
-	defer hs.Unlock()
-	return hs.bExec
+func (hot *Hotstuff) CommittedBlock() *hs.Block {
+	hot.Lock()
+	defer hot.Unlock()
+	return hot.bExec
 }
 
 // StopVoting ensures that no voting happens in a view earlier than `view`.
-func (hs *Hotstuff) StopVoting(view types.View) {
-	if hs.lastVote < view {
-		hs.lastVote = view
+func (hot *Hotstuff) StopVoting(view hs.View) {
+	if hot.lastVote < view {
+		hot.lastVote = view
 	}
 }
 
 // Propose creates a new proposal.
-func (hs *Hotstuff) Propose(cert types.SyncInfo) error {
-	hs.node.log.Debug().Msg("Propose")
+func (n *node) Propose(cert hs.SyncInfo) error {
+	hot := n.hotstuff
+	hot.log.Debug().Msg("Propose")
 
 	qc, ok := cert.QC()
 	if ok {
 		// tell the acceptor that the previous proposal succeeded.
-		if _, ok := hs.blockChain.Get(qc.BlockHash()); !ok {
-			hs.node.log.Error().Msgf("Could not find block for QC: %s", qc)
+		if _, ok := hot.blockChain.Get(qc.BlockHash()); !ok {
+			hot.log.Error().Msgf("Could not find block for QC: %s", qc)
 		}
 	}
 
-	cmd, ok := hs.getNextCommand()
+	cmd, ok := hot.getNextCommand()
 	if !ok {
-		hs.node.log.Debug().Msg("Propose: No command")
+		hot.log.Debug().Msg("Propose: No command")
 		return nil
 	}
 
-	var proposal types.HSProposeMsg
-	if proposer, ok := hs.impl.(ProposeRuler); ok {
+	var proposal hs.ProposeMsg
+	if proposer, ok := hot.chainedHS.(ProposeRuler); ok {
 		proposal, ok = proposer.ProposeRule(cert, cmd)
 		if !ok {
-			hs.node.log.Debug().Msg("Propose: No block")
+			hot.log.Debug().Msg("Propose: No block")
 			return nil
 		}
 	} else {
-		proposal = types.HSProposeMsg{
-			ID: hs.conf.ID,
-			Block: types.NewBlock(
+		proposal = hs.ProposeMsg{
+			ID: hot.conf.ID,
+			Block: hs.NewBlock(
 				qc.BlockHash(),
 				qc,
 				cmd,
-				hs.synchronizer.View(),
-				hs.conf.ID,
+				hot.synchronizer.View(),
+				hot.conf.ID,
 			),
 		}
 
-		if aggQC, ok := cert.AggQC(); ok && hs.conf.UseTwoChain {
+		if aggQC, ok := cert.AggQC(); ok && hot.conf.UseTwoChain {
 			proposal.AggregateQC = &aggQC
 		}
 	}
 
-	hs.blockChain.Store(proposal.Block)
+	hot.blockChain.Store(proposal.Block)
 
-	transpMsg, err := hs.node.conf.MessageRegistry.MarshalMessage(&proposal)
+	transpMsg, err := n.conf.MessageRegistry.MarshalMessage(&proposal)
 	if err != nil {
 		return err
 	}
-	return hs.node.Broadcast(transpMsg)
+	return n.Broadcast(transpMsg)
 }
 
-func (hs *Hotstuff) OnPropose(proposal types.HSProposeMsg) error { //nolint:gocyclo
-	hs.node.log.Debug().Msgf("OnPropose: %v", proposal.Block)
+func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
+	hot := n.hotstuff
+	hot.log.Debug().Msgf("OnPropose: %v", proposal.Block)
 
 	block := proposal.Block
 
-	if hs.conf.UseTwoChain && proposal.AggregateQC != nil {
-		highQC, ok := hs.crypto.VerifyAggregateQC(*proposal.AggregateQC)
+	if hot.conf.UseTwoChain && proposal.AggregateQC != nil {
+		highQC, ok := hot.crypto.VerifyAggregateQC(*proposal.AggregateQC)
 		if !ok {
-			hs.node.log.Warn().Msg("OnPropose: failed to verify aggregate QC")
+			hot.log.Warn().Msg("OnPropose: failed to verify aggregate QC")
 			return xerrors.Errorf("OnPropose: failed to verify aggregate QC")
 		}
 		// NOTE: for simplicity, we require that the highQC found in the AggregateQC equals the QC embedded in the block.
 		if !block.QuorumCert().Equals(highQC) {
-			hs.node.log.Warn().Msg("OnPropose: block QC does not equal highQC")
+			hot.log.Warn().Msg("OnPropose: block QC does not equal highQC")
 			return xerrors.Errorf("OnPropose: block QC does not equal highQC")
 		}
 	}
 
-	if !hs.crypto.VerifyQuorumCert(block.QuorumCert()) {
-		hs.node.log.Info().Msg("OnPropose: invalid QC")
+	if !hot.crypto.VerifyQuorumCert(block.QuorumCert()) {
+		hot.log.Info().Msg("OnPropose: invalid QC")
 		return xerrors.Errorf("OnPropose: invalid QC")
 	}
 
 	// ensure the block came from the leader.
-	if proposal.ID != hs.leaderRotation.GetLeader(block.View()) {
-		hs.node.log.Info().Msg("OnPropose: block was not proposed by the expected leader")
+	if proposal.ID != hot.leaderRotation.GetLeader(block.View()) {
+		hot.log.Info().Msg("OnPropose: block was not proposed by the expected leader")
 		return xerrors.Errorf("OnPropose: block was not proposed by the expected leader")
 	}
 
-	if !hs.impl.VoteRule(proposal) {
-		hs.node.log.Info().Msg("OnPropose: Block not voted for")
+	if !hot.chainedHS.VoteRule(proposal) {
+		hot.log.Info().Msg("OnPropose: Block not voted for")
 		return xerrors.Errorf("OnPropose: Block not voted for")
 	}
 
-	if _, ok := hs.blockChain.Get(block.QuorumCert().BlockHash()); !ok {
-		hs.node.log.Info().Msg("OnPropose: Failed to fetch qcBlock")
+	if _, ok := hot.blockChain.Get(block.QuorumCert().BlockHash()); !ok {
+		hot.log.Info().Msg("OnPropose: Failed to fetch qcBlock")
 	}
 
 	// block is safe and was accepted
-	hs.blockChain.Store(block)
+	hot.blockChain.Store(block)
 
-	if b := hs.impl.CommitRule(block); b != nil {
-		hs.commit(b)
+	if b := hot.chainedHS.CommitRule(block); b != nil {
+		hot.commit(b)
 	}
-	err := hs.synchronizer.AdvanceView(types.NewSyncInfo().WithQC(block.QuorumCert()))
+	err := hot.synchronizer.AdvanceView(hs.NewSyncInfo().WithQC(block.QuorumCert()))
 	if err != nil {
 		return err
 	}
 
-	if block.View() <= hs.lastVote {
-		hs.node.log.Info().Msg("OnPropose: block view too old")
+	if block.View() <= hot.lastVote {
+		hot.log.Info().Msg("OnPropose: block view too old")
 		return xerrors.Errorf("OnPropose: block view too old")
 	}
 
-	pc, err := hs.crypto.CreatePartialCert(block)
+	pc, err := hot.crypto.CreatePartialCert(block)
 	if err != nil {
-		hs.node.log.Error().Msgf("OnPropose: failed to sign block: %s", err.Error())
+		hot.log.Error().Msgf("OnPropose: failed to sign block: %s", err.Error())
 		return err
 	}
 
-	hs.lastVote = block.View()
+	hot.lastVote = block.View()
 
 	// TODO fabrice: register handler for vote responses
 
-	leaderID := hs.leaderRotation.GetLeader(hs.lastVote + 1)
+	leaderID := hot.leaderRotation.GetLeader(hot.lastVote + 1)
 
-	voteMsg := types.HSVoteMsg{
-		ID:          hs.conf.ID,
+	voteMsg := hs.VoteMsg{
+		ID:          hot.conf.ID,
 		PartialCert: pc,
 		Deferred:    false,
 	}
 
-	voteTransport, err := hs.node.conf.MessageRegistry.MarshalMessage(&voteMsg)
+	voteTransport, err := n.conf.MessageRegistry.MarshalMessage(&voteMsg)
 	if err != nil {
 		return err
 	}
@@ -234,214 +241,215 @@ func (hs *Hotstuff) OnPropose(proposal types.HSProposeMsg) error { //nolint:gocy
 		Recipients: map[string]struct{}{strconv.FormatUint(uint64(leaderID), 10): {}},
 		Msg:        &voteTransport,
 	}
-	privTransport, err := hs.node.conf.MessageRegistry.MarshalMessage(&privMsg)
+	privTransport, err := n.conf.MessageRegistry.MarshalMessage(&privMsg)
 	if err != nil {
 		return err
 	}
 
-	return hs.node.Broadcast(privTransport)
+	return n.Broadcast(privTransport)
 }
 
-func (hs *Hotstuff) commit(block *types.Block) error {
-	hs.Lock()
+func (hot *Hotstuff) commit(block *hs.Block) error {
+	hot.Lock()
 	// can't recurse due to requiring the mutex, so we use a helper instead.
-	err := hs.commitInner(block)
-	hs.Unlock()
+	err := hot.commitInner(block)
+	hot.Unlock()
 
 	if err != nil {
-		hs.node.log.Warn().Msgf("failed to commit: %v", err)
+		hot.log.Warn().Msgf("failed to commit: %v", err)
 		return err
 	}
 	return nil
 }
 
 // recursive helper for commit
-func (hs *Hotstuff) commitInner(block *types.Block) error {
-	if hs.bExec.View() >= block.View() {
+func (hot *Hotstuff) commitInner(block *hs.Block) error {
+	if hot.bExec.View() >= block.View() {
 		return nil
 	}
-	if parent, ok := hs.blockChain.Get(block.Parent()); ok {
-		err := hs.commitInner(parent)
+	if parent, ok := hot.blockChain.Get(block.Parent()); ok {
+		err := hot.commitInner(parent)
 		if err != nil {
 			return err
 		}
 	} else {
 		return fmt.Errorf("failed to locate block: %s", block.Parent())
 	}
-	hs.node.log.Debug().Msgf("EXEC: %v", block)
-	err := hs.blockChain.Commit(block)
+	hot.log.Debug().Msgf("EXEC: %v", block)
+	err := hot.blockChain.Commit(block)
 	if err != nil {
 		return err
 	}
-	err = hs.blockChain.Commit(block)
+	err = hot.blockChain.Commit(block)
 	if err != nil {
 		return err
 	}
-	hs.bExec = block
+	hot.bExec = block
 	return nil
 }
 
 // ChainLength returns the number of blocks that need to be chained together in order to commit.
-func (hs *Hotstuff) ChainLength() int {
-	return hs.impl.ChainLength()
+func (hot *Hotstuff) ChainLength() int {
+	return hot.chainedHS.ChainLength()
 }
 
 // ------------------------------- VOTER -----------------------------------------------------
 // OnVote handles an incoming vote.
-func (hs *Hotstuff) OnVote(vote types.HSVoteMsg) error {
+func (hot *Hotstuff) OnVote(vote hs.VoteMsg) error {
 	cert := vote.PartialCert
-	hs.node.log.Debug().Msgf("OnVote(%d): %.8s", vote.ID, cert.BlockHash())
+	hot.log.Debug().Msgf("OnVote(%d): %.8s", vote.ID, cert.BlockHash())
 
 	var (
-		block *types.Block
+		block *hs.Block
 		ok    bool
 	)
 
 	// if the block has not arrived at this point we will try to fetch it.
-	block, ok = hs.blockChain.Get(cert.BlockHash())
+	block, ok = hot.blockChain.Get(cert.BlockHash())
 	if !ok {
-		hs.node.log.Debug().Msgf("Could not find block for vote: %.8s.", cert.BlockHash())
+		hot.log.Debug().Msgf("Could not find block for vote: %.8s.", cert.BlockHash())
 		return xerrors.Errorf("Could not find block for vote: %.8s.", cert.BlockHash())
 	}
 
-	if block.View() <= hs.synchronizer.HighQC().View() {
+	if block.View() <= hot.synchronizer.HighQC().View() {
 		// too old
 		return nil
 	}
 
-	return hs.verifyCert(cert, block)
+	return hot.verifyCert(cert, block)
 }
 
-func (hs *Hotstuff) verifyCert(cert types.PartialCert, block *types.Block) error {
-	if !hs.crypto.VerifyPartialCert(cert) {
-		hs.node.log.Info().Msg("OnVote: Vote could not be verified!")
+func (hot *Hotstuff) verifyCert(cert hs.PartialCert, block *hs.Block) error {
+	if !hot.crypto.VerifyPartialCert(cert) {
+		hot.log.Info().Msg("OnVote: Vote could not be verified!")
 		return xerrors.Errorf("OnVote: Vote could not be verified!")
 	}
 
-	hs.Lock()
-	defer hs.Unlock()
+	hot.Lock()
+	defer hot.Unlock()
 
 	// this defer will clean up any old votes in verifiedVotes
 	defer func() {
 		// delete any pending QCs with lower height than bLeaf
-		for k := range hs.verifiedVotes {
-			if block, ok := hs.blockChain.Get(k); ok {
-				if block.View() <= hs.synchronizer.HighQC().View() {
-					delete(hs.verifiedVotes, k)
+		for k := range hot.verifiedVotes {
+			if block, ok := hot.blockChain.Get(k); ok {
+				if block.View() <= hot.synchronizer.HighQC().View() {
+					delete(hot.verifiedVotes, k)
 				}
 			} else {
-				delete(hs.verifiedVotes, k)
+				delete(hot.verifiedVotes, k)
 			}
 		}
 	}()
 
-	votes := hs.verifiedVotes[cert.BlockHash()]
+	votes := hot.verifiedVotes[cert.BlockHash()]
 	votes = append(votes, cert)
-	hs.verifiedVotes[cert.BlockHash()] = votes
+	hot.verifiedVotes[cert.BlockHash()] = votes
 
-	if len(votes) < hs.conf.Quorum {
+	if len(votes) < hot.conf.Quorum {
 		return nil
 	}
 
-	qc, err := hs.crypto.CreateQuorumCert(block, votes)
+	qc, err := hot.crypto.CreateQuorumCert(block, votes)
 	if err != nil {
-		hs.node.log.Info().Msgf("OnVote: could not create QC for block: %s", err.Error())
+		hot.log.Info().Msgf("OnVote: could not create QC for block: %s", err.Error())
 		return err
 	}
-	delete(hs.verifiedVotes, cert.BlockHash())
+	delete(hot.verifiedVotes, cert.BlockHash())
 
-	return hs.synchronizer.OnNewView(types.HSNewViewMsg{ID: hs.conf.ID, SyncInfo: types.NewSyncInfo().WithQC(qc)})
+	return hot.synchronizer.OnNewView(hs.NewViewMsg{ID: hot.conf.ID, SyncInfo: hs.NewSyncInfo().WithQC(qc)})
 }
+
 
 // ------------------------------- VOTER -----------------------------------------------------
 
 // ------------------------------- RULES IMPL ------------------------------------------
 type Rules interface {
 	// VoteRule decides whether to vote for the block.
-	VoteRule(proposal types.HSProposeMsg) bool
+	VoteRule(proposal hs.ProposeMsg) bool
 	// CommitRule decides whether any ancestor of the block can be committed.
 	// Returns the youngest ancestor of the block that can be committed.
-	CommitRule(*types.Block) *types.Block
+	CommitRule(*hs.Block) *hs.Block
 	// ChainLength returns the number of blocks that need to be chained together in order to commit.
 	ChainLength() int
 	// initialize with other modules
-	Init(log zerolog.Logger, blkChain peer.BlockChain, synchronizer modules.Synchronizer)
+	Init(log zerolog.Logger, blkChain hs.BlockChain, synchronizer modules.Synchronizer)
 }
 
 // ProposeRuler is an optional interface that adds a ProposeRule method.
 // This allows implementors to specify how new blocks are created.
 type ProposeRuler interface {
 	// ProposeRule creates a new proposal.
-	ProposeRule(cert types.SyncInfo, cmd types.Command) (proposal types.HSProposeMsg, ok bool)
+	ProposeRule(cert hs.SyncInfo, cmd hs.Command) (proposal hs.ProposeMsg, ok bool)
 }
 
 type ChainedHotStuff struct {
-	blockChain      peer.BlockChain
+	blockChain      hs.BlockChain
 	synchronizer    modules.Synchronizer
 	log             zerolog.Logger
 	useThreeChained bool
 
 	// protocol variables
 
-	bLock *types.Block // the currently locked block
+	bLock *hs.Block // the currently locked block
 }
 
 // New returns a new chainedhotstuff instance.
-func NewImpl(useThreeChained bool) Rules {
+func NewChainedHS(useThreeChained bool) Rules {
 	return &ChainedHotStuff{
-		bLock:           peer.GetGenesis(),
+		bLock:           hs.GetGenesis(),
 		useThreeChained: useThreeChained,
 	}
 }
 
-func (ch *ChainedHotStuff) Init(log zerolog.Logger, blkChain peer.BlockChain, synchronizer modules.Synchronizer) {
+func (ch *ChainedHotStuff) Init(log zerolog.Logger, blkChain hs.BlockChain, synchronizer modules.Synchronizer) {
 	ch.log = log
 	ch.blockChain = blkChain
 	ch.synchronizer = synchronizer
 }
 
-func (hs *ChainedHotStuff) qcRef(qc types.QuorumCert) (*types.Block, bool) {
-	if (types.Hash{}) == qc.BlockHash() {
+func (hot *ChainedHotStuff) qcRef(qc hs.QuorumCert) (*hs.Block, bool) {
+	if (hs.Hash{}) == qc.BlockHash() {
 		return nil, false
 	}
-	return hs.blockChain.Get(qc.BlockHash())
+	return hot.blockChain.Get(qc.BlockHash())
 }
 
 // CommitRule decides whether an ancestor of the block should be committed.
-func (hs *ChainedHotStuff) CommitRule(block *types.Block) *types.Block {
-	block1, ok := hs.qcRef(block.QuorumCert())
+func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
+	block1, ok := ch.qcRef(block.QuorumCert())
 	if !ok {
 		return nil
 	}
 
 	// Note that we do not call UpdateHighQC here.
 	// This is done through AdvanceView, which the Consensus implementation will call.
-	hs.log.Debug().Msgf("PRE_COMMIT: ", block1)
+	ch.log.Debug().Msgf("PRE_COMMIT: ", block1)
 
-	block2, ok := hs.qcRef(block1.QuorumCert())
+	block2, ok := ch.qcRef(block1.QuorumCert())
 	if !ok {
 		return nil
 	}
 
-	if hs.useThreeChained {
-		if block2.View() > hs.bLock.View() {
-			hs.log.Debug().Msgf("COMMIT: ", block2)
-			hs.bLock = block2
+	if ch.useThreeChained {
+		if block2.View() > ch.bLock.View() {
+			ch.log.Debug().Msgf("COMMIT: ", block2)
+			ch.bLock = block2
 		}
 
-		block3, ok := hs.qcRef(block2.QuorumCert())
+		block3, ok := ch.qcRef(block2.QuorumCert())
 		if !ok {
 			return nil
 		}
 
 		if block1.Parent() == block2.Hash() && block2.Parent() == block3.Hash() {
-			hs.log.Debug().Msgf("DECIDE: ", block3)
+			ch.log.Debug().Msgf("DECIDE: ", block3)
 			return block3
 		}
 	} else {
 		if block.Parent() == block1.Hash() && block.View() == block1.View()+1 &&
 			block1.Parent() == block2.Hash() && block1.View() == block2.View()+1 {
-			hs.log.Debug().Msgf("COMMIT: ", block2)
+			ch.log.Debug().Msgf("COMMIT: ", block2)
 			return block2
 		}
 	}
@@ -451,39 +459,39 @@ func (hs *ChainedHotStuff) CommitRule(block *types.Block) *types.Block {
 }
 
 // VoteRule decides whether to vote for the proposal or not.
-func (hs *ChainedHotStuff) VoteRule(proposal types.HSProposeMsg) bool {
-	if hs.useThreeChained {
+func (ch *ChainedHotStuff) VoteRule(proposal hs.ProposeMsg) bool {
+	if ch.useThreeChained {
 		block := proposal.Block
 
-		qcBlock, haveQCBlock := hs.blockChain.Get(block.QuorumCert().BlockHash())
+		qcBlock, haveQCBlock := ch.blockChain.Get(block.QuorumCert().BlockHash())
 
 		safe := false
-		if haveQCBlock && qcBlock.View() > hs.bLock.View() {
+		if haveQCBlock && qcBlock.View() > ch.bLock.View() {
 			safe = true
 		} else {
-			hs.log.Debug().Msgf("OnPropose: liveness condition failed")
+			ch.log.Debug().Msgf("OnPropose: liveness condition failed")
 			// check if this block extends bLock
-			if hs.blockChain.Extends(block, hs.bLock) {
+			if ch.blockChain.Extends(block, ch.bLock) {
 				safe = true
 			} else {
-				hs.log.Debug().Msgf("OnPropose: safety condition failed")
+				ch.log.Debug().Msgf("OnPropose: safety condition failed")
 			}
 		}
 
 		return safe
 	} else {
 		if proposal.AggregateQC != nil {
-			hqcBlock, ok := hs.blockChain.Get(proposal.Block.QuorumCert().BlockHash())
-			return ok && hs.blockChain.Extends(proposal.Block, hqcBlock)
+			hqcBlock, ok := ch.blockChain.Get(proposal.Block.QuorumCert().BlockHash())
+			return ok && ch.blockChain.Extends(proposal.Block, hqcBlock)
 		}
-		return proposal.Block.View() >= hs.synchronizer.View() &&
+		return proposal.Block.View() >= ch.synchronizer.View() &&
 			proposal.Block.View() == proposal.Block.QuorumCert().View()+1
 	}
 }
 
 // ChainLength returns the number of blocks that need to be chained together in order to commit.
-func (hs *ChainedHotStuff) ChainLength() int {
-	if hs.useThreeChained {
+func (ch *ChainedHotStuff) ChainLength() int {
+	if ch.useThreeChained {
 		return 3
 	} else {
 		return 2
@@ -495,10 +503,10 @@ func (hs *ChainedHotStuff) ChainLength() int {
 
 type ContantLeader struct {
 	modules.LeaderRotation
-	leader types.ID
+	leader hs.ID
 }
 
-func (l *ContantLeader) GetLeader(types.View) types.ID {
+func (l *ContantLeader) GetLeader(hs.View) hs.ID {
 	return l.leader
 }
 
@@ -507,64 +515,6 @@ type RRLeader struct {
 	n int
 }
 
-func (l *RRLeader) GetLeader(view types.View) types.ID {
-	return types.ID(view % types.View(l.n))
+func (l *RRLeader) GetLeader(view hs.View) hs.ID {
+	return hs.ID(view % hs.View(l.n))
 }
-
-// ----------------------------------------- BLOCKCHAIN ---------------------------------------------------
-
-// HSStore implements peer.BlockChain
-
-type HSStore struct {
-	sync.RWMutex
-	chain map[types.Hash]*types.Block
-	// Contains in value the timestamps of uncomitted block at point of chain entry.
-	uncommittedBlocks map[types.Hash]time.Time
-	// Contains in value duration for committed blocks between chain entry and block commit.
-	committedBlocks map[types.Hash]time.Duration
-}
-
-func NewHSStore() peer.BlockChain {
-	return &HSStore{
-		chain:             make(map[types.Hash]*types.Block),
-		uncommittedBlocks: make(map[types.Hash]time.Time),
-		committedBlocks:   make(map[types.Hash]time.Duration),
-	}
-}
-
-func (store *HSStore) Store(block *types.Block) {
-	store.Lock()
-	defer store.Unlock()
-	store.chain[block.Hash()] = block
-	// Set time of storing. Will later be used to define commit latency.
-	store.uncommittedBlocks[block.Hash()] = time.Now()
-}
-
-func (store *HSStore) Get(hash types.Hash) (*types.Block, bool) {
-	store.RLock()
-	defer store.RUnlock()
-	block, ok := store.chain[hash]
-	return block, ok
-}
-
-func (store *HSStore) Extends(block, target *types.Block) bool {
-	current := block
-	ok := true
-	for ok && current.View() > target.View() {
-		current, ok = store.Get(current.Parent())
-	}
-	return ok && current.Hash() == target.Hash()
-}
-
-func (store *HSStore) Commit(block *types.Block) error {
-	store.Lock()
-	defer store.Unlock()
-	lastTime, ok := store.uncommittedBlocks[block.Hash()]
-	if !ok {
-		return xerrors.Errorf("Block to commit with hash %v is not yet in blockchain", block.Hash())
-	}
-	store.committedBlocks[block.Hash()] = time.Since(lastTime)
-	return nil
-}
-
-// ----------------------------------------- BLOCKCHAIN ---------------------------------------------------

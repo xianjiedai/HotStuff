@@ -6,10 +6,9 @@ import (
 	"crypto/sha256"
 
 	"github.com/rs/zerolog"
-	"go.dedis.ch/cs438/peer"
-	"go.dedis.ch/cs438/peer/impl/crypto"
-	"go.dedis.ch/cs438/peer/impl/modules"
-	"go.dedis.ch/cs438/types"
+	hs "go.dedis.ch/cs438/peer/hotstuff"
+	"go.dedis.ch/cs438/peer/hotstuff/crypto"
+	"go.dedis.ch/cs438/peer/hotstuff/modules"
 )
 
 
@@ -21,25 +20,25 @@ const (
 )
 
 var (
-	_ types.QuorumSignature = (*crypto.Multi[*Signature])(nil)
-	_ types.IDSet           = (*crypto.Multi[*Signature])(nil)
+	_ hs.QuorumSignature = (*crypto.Multi[*Signature])(nil)
+	_ hs.IDSet           = (*crypto.Multi[*Signature])(nil)
 	_ crypto.Signature         = (*Signature)(nil)
 )
 
 // Signature is an EDDSA signature.
 type Signature struct {
-	signer types.ID
+	signer hs.ID
 	sign   []byte
 }
 
 // RestoreSignature restores an existing signature.
 // It should not be used to create new signatures, use Sign instead.
-func RestoreSignature(sign []byte, signer types.ID) *Signature {
+func RestoreSignature(sign []byte, signer hs.ID) *Signature {
 	return &Signature{signer, sign}
 }
 
 // Signer returns the ID of the replica that generated the signature.
-func (sig Signature) Signer() types.ID {
+func (sig Signature) Signer() hs.ID {
 	return sig.signer
 }
 
@@ -51,7 +50,7 @@ func (sig Signature) ToBytes() []byte {
 }
 
 type eddsaBase struct {
-	configuration peer.HotstuffConfiguration
+	configuration hs.Configuration
 	logger        zerolog.Logger
 }
 
@@ -66,14 +65,14 @@ func (ed *eddsaBase) privateKey() ed25519.PrivateKey {
 }
 
 // Sign creates a cryptographic signature of the given message.
-func (ed *eddsaBase) Sign(message []byte) (signature types.QuorumSignature, err error) {
+func (ed *eddsaBase) Sign(message []byte) (signature hs.QuorumSignature, err error) {
 	sign := ed25519.Sign(ed.privateKey(), message)
 	eddsaSign := &Signature{signer: ed.configuration.ID, sign: sign}
 	return crypto.Multi[*Signature]{ed.configuration.ID: eddsaSign}, nil
 }
 
 // Combine combines multiple signatures into a single signature.
-func (ed *eddsaBase) Combine(signatures ...types.QuorumSignature) (types.QuorumSignature, error) {
+func (ed *eddsaBase) Combine(signatures ...hs.QuorumSignature) (hs.QuorumSignature, error) {
 	if len(signatures) < 2 {
 		return nil, crypto.ErrCombineMultiple
 	}
@@ -95,7 +94,7 @@ func (ed *eddsaBase) Combine(signatures ...types.QuorumSignature) (types.QuorumS
 }
 
 // Verify verifies the given quorum signature against the message.
-func (ed *eddsaBase) Verify(signature types.QuorumSignature, message []byte) bool {
+func (ed *eddsaBase) Verify(signature hs.QuorumSignature, message []byte) bool {
 	s, ok := signature.(crypto.Multi[*Signature])
 	if !ok {
 		ed.logger.Panic().Msgf("cannot verify signature of incompatible type %T (expected %T)", signature, s)
@@ -121,7 +120,7 @@ func (ed *eddsaBase) Verify(signature types.QuorumSignature, message []byte) boo
 }
 
 // BatchVerify verifies the given quorum signature against the batch of messages.
-func (ed *eddsaBase) BatchVerify(signature types.QuorumSignature, batch map[types.ID][]byte) bool {
+func (ed *eddsaBase) BatchVerify(signature hs.QuorumSignature, batch map[hs.ID][]byte) bool {
 	s, ok := signature.(crypto.Multi[*Signature])
 	if !ok {
 		ed.logger.Panic().Msgf("cannot verify signature of incompatible type %T (expected %T)", signature, s)
@@ -132,7 +131,7 @@ func (ed *eddsaBase) BatchVerify(signature types.QuorumSignature, batch map[type
 	}
 
 	results := make(chan bool, n)
-	set := make(map[types.Hash]struct{})
+	set := make(map[hs.Hash]struct{})
 	for id, sig := range s {
 		message, ok := batch[id]
 		if !ok {

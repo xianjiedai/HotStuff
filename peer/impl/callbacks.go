@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"time"
 
+	hs "go.dedis.ch/cs438/peer/hotstuff"
 	"go.dedis.ch/cs438/transport"
 	"go.dedis.ch/cs438/types"
 	"golang.org/x/xerrors"
@@ -14,17 +15,17 @@ import (
 
 func HSProposeCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
 	return func(msg types.Message, pkt transport.Packet) error {
-		proposeMsg, ok := msg.(*types.HSProposeMsg)
+		proposeMsg, ok := msg.(*hs.ProposeMsg)
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-		return n.hotstuff.OnPropose(*proposeMsg)
+		return n.OnPropose(*proposeMsg)
 	}
 }
 
 func HSVoteCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
 	return func(msg types.Message, pkt transport.Packet) error {
-		voteMsg, ok := msg.(*types.HSVoteMsg)
+		voteMsg, ok := msg.(*hs.VoteMsg)
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
@@ -34,7 +35,7 @@ func HSVoteCallback(n *node) func(msg types.Message, pkt transport.Packet) error
 
 func HSTimeoutCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
 	return func(msg types.Message, pkt transport.Packet) error {
-		timeoutMsg, ok := msg.(*types.HSTimeoutMsg)
+		timeoutMsg, ok := msg.(*hs.TimeoutMsg)
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
@@ -44,7 +45,7 @@ func HSTimeoutCallback(n *node) func(msg types.Message, pkt transport.Packet) er
 
 func HSNewViewCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
 	return func(msg types.Message, pkt transport.Packet) error {
-		newViewMsg, ok := msg.(*types.HSNewViewMsg)
+		newViewMsg, ok := msg.(*hs.NewViewMsg)
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
@@ -103,10 +104,10 @@ func PrivateMessageCallback(n *node) func(msg types.Message, pkt transport.Packe
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-		
+
 		_, isRecipient := privateMsg.Recipients[n.conf.Socket.GetAddress()]
 
-		 
+
 		if n.conf.HotstuffConfiguration.Replicas == nil {
 			_, isCorrectHSID := privateMsg.Recipients[string(n.conf.HotstuffConfiguration.ID)]
 			isRecipient = isRecipient || isCorrectHSID

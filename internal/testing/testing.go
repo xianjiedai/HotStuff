@@ -18,6 +18,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.dedis.ch/cs438/peer"
+	hs "go.dedis.ch/cs438/peer/hotstuff"
 	"go.dedis.ch/cs438/registry"
 	"go.dedis.ch/cs438/registry/standard"
 
@@ -150,11 +151,11 @@ type configTemplate struct {
 	paxosID            uint
 	paxosProposerRetry time.Duration
 
-	hotstuffConfiguration peer.HotstuffConfiguration
+	hotstuffConfiguration hs.Configuration
 }
 
-func newConfigTemplate(index int, hotstuffConf []peer.HotstuffConfiguration) configTemplate {
-	hotstuffConfiguration := peer.HotstuffConfiguration{}
+func newConfigTemplate(index int, hotstuffConf []hs.Configuration) configTemplate {
+	hotstuffConfiguration := hs.Configuration{}
 
 	if len(hotstuffConf) > 0 && len(hotstuffConf) >= index {
 		hotstuffConfiguration = hotstuffConf[index]
@@ -196,29 +197,29 @@ func newConfigTemplate(index int, hotstuffConf []peer.HotstuffConfiguration) con
 	}
 }
 
-func NewHotstuffTemplate(t *testing.T, n int) []peer.HotstuffConfiguration {
-	keys := make([]types.PrivateKey, 0, n)
-	replicas := make(map[types.ID]peer.Replica)
+func NewHotstuffTemplate(t *testing.T, n int) []hs.Configuration {
+	keys := make([]hs.PrivateKey, 0, n)
+	replicas := make(map[hs.ID]hs.Replica)
 
 	for i := 0; i < n; i++ {
 		keys = append(keys, GenerateECDSAKey(t))
-
-		replicas[types.ID(i)] = peer.Replica{
-			ID:        types.ID(i),
+		replicas[hs.ID(i)] = hs.Replica{
+			ID:        hs.ID(i),
 			PublicKey: keys[i].Public(),
 			Metadata:  map[string]string{},
 		}
 	}
 
-	configs := make([]peer.HotstuffConfiguration, 0, n)
+	configs := make([]hs.Configuration, 0, n)
 	for i := 0; i < n; i++ {
-		configs = append(configs, peer.HotstuffConfiguration{
-			ID:           types.ID(i),
-			PrivateKey:   keys[i],
-			N:            n,
-			Quorum:       n - (n-1)/3,
-			Replicas:     replicas,
-			UseTwoChain:  false,
+		configs = append(configs, hs.Configuration{
+			ID:          hs.ID(i),
+			PrivateKey:  keys[i],
+			N:           n,
+			Quorum:      n - (n-1)/3,
+			Replicas:    replicas,
+			UseTwoChain: false,
+
 			NetworkDelay: 10 * time.Microsecond,
 			ViewTimeout:  5 * time.Second,
 		})
@@ -335,7 +336,7 @@ func WithPaxosProposerRetry(d time.Duration) Option {
 // WithHotstuffID sets a specific hotstuffID value.
 func WithHotstuffID(id uint32) Option {
 	return func(ct *configTemplate) {
-		ct.hotstuffConfiguration.ID = types.ID(id)
+		ct.hotstuffConfiguration.ID = hs.ID(id)
 	}
 }
 
@@ -373,7 +374,7 @@ func WithHotstuffViewTimeout(viewDuration time.Duration) Option {
 func NewTestNode(t require.TestingT, f peer.Factory, trans transport.Transport,
 	addr string, opts ...Option) TestNode {
 
-	template := newConfigTemplate(0, []peer.HotstuffConfiguration{})
+	template := newConfigTemplate(0, []hs.Configuration{})
 	for _, opt := range opts {
 		opt(&template)
 	}
@@ -418,7 +419,7 @@ func NewTestNode(t require.TestingT, f peer.Factory, trans transport.Transport,
 
 // NewHotstuffTestNode returns a new test node.
 func NewHotstuffTestNode(t require.TestingT, f peer.Factory, trans transport.Transport,
-	addr string, index int, hotstuffConf []peer.HotstuffConfiguration, opts ...Option) TestNode {
+	addr string, index int, hotstuffConf []hs.Configuration, opts ...Option) TestNode {
 
 	template := newConfigTemplate(index, hotstuffConf)
 	for _, opt := range opts {

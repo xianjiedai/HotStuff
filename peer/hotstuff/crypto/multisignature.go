@@ -3,17 +3,17 @@ package crypto
 import (
 	"slices"
 
-	"go.dedis.ch/cs438/types"
+	hs "go.dedis.ch/cs438/peer/hotstuff"
 )
 
 // Signature is the individual component in MultiSignature
 type Signature interface {
-	Signer() types.ID
+	Signer() hs.ID
 	ToBytes() []byte
 }
 
 // Multi is a set of (partial) signatures.
-type Multi[T Signature] map[types.ID]T
+type Multi[T Signature] map[hs.ID]T
 
 // Restore should only be used to restore an existing threshold signature from a set of signatures.
 func Restore[T Signature](signatures []T) Multi[T] {
@@ -28,7 +28,7 @@ func Restore[T Signature](signatures []T) Multi[T] {
 func (sig Multi[T]) ToBytes() []byte {
 	var b []byte
 	// sort by ID to make it deterministic
-	order := make([]types.ID, 0, len(sig))
+	order := make([]hs.ID, 0, len(sig))
 	for _, signature := range sig {
 		order = append(order, signature.Signer())
 	}
@@ -40,30 +40,30 @@ func (sig Multi[T]) ToBytes() []byte {
 }
 
 // Participants returns the IDs of replicas who participated in the threshold signature.
-func (sig Multi[T]) Participants() types.IDSet {
+func (sig Multi[T]) Participants() hs.IDSet {
 	return sig
 }
 
 // Add adds an ID to the set.
-func (sig Multi[T]) Add(_ types.ID) {
+func (sig Multi[T]) Add(_ hs.ID) {
 	panic("not implemented")
 }
 
 // Contains returns true if the set contains the ID.
-func (sig Multi[T]) Contains(id types.ID) bool {
+func (sig Multi[T]) Contains(id hs.ID) bool {
 	_, ok := sig[id]
 	return ok
 }
 
 // ForEach calls f for each ID in the set.
-func (sig Multi[T]) ForEach(f func(types.ID)) {
+func (sig Multi[T]) ForEach(f func(hs.ID)) {
 	for id := range sig {
 		f(id)
 	}
 }
 
 // RangeWhile calls f for each ID in the set until f returns false.
-func (sig Multi[T]) RangeWhile(f func(types.ID) bool) {
+func (sig Multi[T]) RangeWhile(f func(hs.ID) bool) {
 	for id := range sig {
 		if !f(id) {
 			break
@@ -77,5 +77,5 @@ func (sig Multi[T]) Len() int {
 }
 
 func (sig Multi[T]) String() string {
-	return types.IDSetToString(sig)
+	return hs.IDSetToString(sig)
 }

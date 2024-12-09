@@ -1,14 +1,14 @@
-package types
+package hotstuff
 
 // ProposeMsg is broadcast when a leader makes a proposal.
-type HSProposeMsg struct {
+type ProposeMsg struct {
 	ID          ID           // The ID of the replica who sent the message.
 	Block       *Block       // The block that is proposed.
 	AggregateQC *AggregateQC // Optional AggregateQC
 }
 
 // VoteMsg is sent to the leader by replicas voting on a proposal.
-type HSVoteMsg struct {
+type VoteMsg struct {
 	ID          ID          // the ID of the replica who sent the message.
 	PartialCert PartialCert // The partial certificate.
 	Deferred    bool
@@ -16,7 +16,7 @@ type HSVoteMsg struct {
 
 
 // TimeoutMsg is broadcast whenever a replica has a local timeout.
-type HSTimeoutMsg struct {
+type TimeoutMsg struct {
 	ID            ID              // The ID of the replica who sent the message.
 	View          View            // The view that the replica wants to enter.
 	ViewSignature QuorumSignature // A signature of the view
@@ -27,7 +27,7 @@ type HSTimeoutMsg struct {
 
 // NewViewMsg is sent to the leader whenever a replica decides to advance to the next view.
 // It contains the highest QC or TC known to the replica.
-type HSNewViewMsg struct {
+type NewViewMsg struct {
 	ID       ID       // The ID of the replica who sent the message.
 	SyncInfo SyncInfo // The highest QC / TC.
 }

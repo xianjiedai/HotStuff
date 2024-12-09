@@ -1,9 +1,9 @@
 package peer
 
 import (
-	"go.dedis.ch/cs438/types"
 	"time"
 
+	hs "go.dedis.ch/cs438/peer/hotstuff"
 	"go.dedis.ch/cs438/registry"
 	"go.dedis.ch/cs438/storage"
 	"go.dedis.ch/cs438/transport"
@@ -15,7 +15,7 @@ type Peer interface {
 	Service
 	Messaging
 	DataSharing
-	HotstuffConsensus
+	hs.HotstuffConsensus
 	HTTest
 }
 
@@ -85,7 +85,7 @@ type Configuration struct {
 	PaxosProposerRetry time.Duration
 
 	// Contains all necessary configuration for hotstuff
-	HotstuffConfiguration HotstuffConfiguration
+	HotstuffConfiguration hs.Configuration
 }
 
 // Backoff describes parameters for a backoff algorithm. The initial time must
@@ -102,10 +102,10 @@ type Backoff struct {
 }
 
 type HTTest interface {
-	GetSyncView() types.View
-	TestAdvanceView(syncInfo types.SyncInfo) error
-	SignMsg(message []byte) (signature types.QuorumSignature, err error)
-	CreateTC(view types.View, timeouts []types.HSTimeoutMsg) (cert types.TimeoutCert, err error)
-	GetSyncHighTC() types.TimeoutCert
-	GetNextLeader(view types.View) types.ID
+	GetSyncView() hs.View
+	TestAdvanceView(syncInfo hs.SyncInfo) error
+	SignMsg(message []byte) (signature hs.QuorumSignature, err error)
+	CreateTC(view hs.View, timeouts []hs.TimeoutMsg) (cert types.TimeoutCert, err error)
+	GetSyncHighTC() hs.TimeoutCert
+	GetNextLeader(view hs.View) hs.ID
 }

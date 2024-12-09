@@ -1,81 +1,83 @@
-package types
+package hotstuff
 
 import (
 	"bytes"
 	"fmt"
+
+	"go.dedis.ch/cs438/types"
 )
 
 // -----------------------------------------------------------------------------
-// HSProposeMsg
+// ProposeMsg
 
 // NewEmpty implements types.Message.
-func (p HSProposeMsg) NewEmpty() Message {
-	return &HSProposeMsg{}
+func (p ProposeMsg) NewEmpty() types.Message {
+	return &ProposeMsg{}
 }
 
 // Name implements types.Message.
-func (p HSProposeMsg) Name() string {
-	return "hspropose"
+func (p ProposeMsg) Name() string {
+	return "propose"
 }
 
 // String implements types.Message.
-func (p HSProposeMsg) String() string {
+func (p ProposeMsg) String() string {
 	return fmt.Sprintf("ID %d, %s, AggQC: %v", p.ID, p.Block, p.AggregateQC != nil)
 }
 
 // HTML implements types.Message.
-func (p HSProposeMsg) HTML() string {
+func (p ProposeMsg) HTML() string {
 	return p.String()
 }
 
 // -----------------------------------------------------------------------------
-// HSVoteMsg
+// VoteMsg
 
 // NewEmpty implements types.Message.
-func (m HSVoteMsg) NewEmpty() Message {
-	return &HSVoteMsg{}
+func (m VoteMsg) NewEmpty() types.Message {
+	return &VoteMsg{}
 }
 
 // Name implements types.Message.
-func (m HSVoteMsg) Name() string {
-	return "hsvote"
+func (m VoteMsg) Name() string {
+	return "vote"
 }
 
 // String implements types.Message.
-func (m HSVoteMsg) String() string {
+func (m VoteMsg) String() string {
 	return fmt.Sprintf("ID %d", m.ID)
 }
 
 // HTML implements types.Message.
-func (m HSVoteMsg) HTML() string {
+func (m VoteMsg) HTML() string {
 	return m.String()
 }
 
 // -----------------------------------------------------------------------------
-// HSTimeoutMsg
+// TimeoutMsg
 
 // NewEmpty implements types.Message.
-func (m HSTimeoutMsg) NewEmpty() Message {
-	return &HSTimeoutMsg{}
+func (m TimeoutMsg) NewEmpty() types.Message {
+	return &TimeoutMsg{}
 }
 
 // Name implements types.Message.
-func (m HSTimeoutMsg) Name() string {
-	return "hstimeout"
+func (m TimeoutMsg) Name() string {
+	return "timeout"
 }
 
 // String implements types.Message.
-func (m HSTimeoutMsg) String() string {
+func (m TimeoutMsg) String() string {
 	return fmt.Sprintf("ID: %d, View: %d, SyncInfo: %v", m.ID, m.View, m.SyncInfo)
 }
 
 // HTML implements types.Message.
-func (m HSTimeoutMsg) HTML() string {
+func (m TimeoutMsg) HTML() string {
 	return m.String()
 }
 
 // ToBytes returns a byte form of the timeout message.
-func (timeout HSTimeoutMsg) ToBytes() []byte {
+func (timeout TimeoutMsg) ToBytes() []byte {
 	var b bytes.Buffer
 	_, _ = b.Write(timeout.ID.ToBytes())
 	_, _ = b.Write(timeout.View.ToBytes())
@@ -86,24 +88,24 @@ func (timeout HSTimeoutMsg) ToBytes() []byte {
 }
 
 // -----------------------------------------------------------------------------
-// HSNewViewMsg
+// NewViewMsg
 
 // NewEmpty implements types.Message.
-func (m HSNewViewMsg) NewEmpty() Message {
-	return &HSNewViewMsg{}
+func (m NewViewMsg) NewEmpty() types.Message {
+	return &NewViewMsg{}
 }
 
 // Name implements types.Message.
-func (m HSNewViewMsg) Name() string {
-	return "hsnewviewmsg"
+func (m NewViewMsg) Name() string {
+	return "newviewmsg"
 }
 
 // String implements types.Message.
-func (m HSNewViewMsg) String() string {
+func (m NewViewMsg) String() string {
 	return fmt.Sprintf("ID: %d, SyncInfo: %v", m.ID, m.SyncInfo)
 }
 
 // HTML implements types.Message.
-func (m HSNewViewMsg) HTML() string {
+func (m NewViewMsg) HTML() string {
 	return m.String()
 }

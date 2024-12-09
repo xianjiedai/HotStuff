@@ -1,0 +1,144 @@
+package hotstuff
+
+import (
+	"sync"
+	"time"
+
+	"golang.org/x/xerrors"
+)
+
+// BlockChain is a datastructure that stores a chain of blocks.
+// It is not required that a block is stored forever,
+// but a block must be stored until at least one of its children have been committed.
+type BlockChain interface {
+	// Store stores a block in the blockchain.
+	Store(*Block)
+
+	// Get retrieves a block given its hash, attempting to fetching it from other replicas if necessary.
+	Get(Hash) (*Block, bool)
+
+	// Extends checks if the given block extends the branch of the target hash.
+	Extends(block, target *Block) bool
+
+	// Commit adds the block hash to the committed blocks list.
+	Commit(block *Block) error
+}
+
+type HotstuffConsensus interface {
+	SetHSCommand(Command)
+
+	TryPropose(SyncInfo) error
+
+	// Get retrieves a block given its hash, attempting to fetching it from other replicas if necessary.
+	Get(Hash) (*Block, bool)
+
+	// Extends checks if the given block extends the branch of the target hash.
+	Extends(block, target *Block) bool
+}
+
+// Replica represents a remote replica participating in the consensus protocol.
+type Replica struct {
+	// ID returns the replica's id.
+	ID ID
+	// PublicKey returns the replica's public key.
+	PublicKey PublicKey
+	// Metadata returns the connection metadata sent by this replica.
+	Metadata map[string]string
+}
+
+// Configuration holds information about the current configuration of replicas that participate in the protocol,
+type Configuration struct {
+	// ID of current Peer
+	ID ID
+	// Current Peer's Private Key
+	PrivateKey PrivateKey
+	// n >= 3f+1
+	N int
+	// QuorumSize returns the size of a quorum. (2f-1)
+	Quorum int
+	// Map of all replicas
+	Replicas map[ID]Replica
+	// If using 2 Chain instead of 3 Chain
+	UseTwoChain bool
+
+	// Network Delay (must be shorter than view Timeout)
+	NetworkDelay time.Duration
+	// View Timeout
+	ViewTimeout time.Duration
+}
+
+type Consensus interface {
+	// StopVoting ensures that no voting happens in a view earlier than `view`.
+	StopVoting(view View)
+	// Propose starts a new proposal. The command is fetched from the command queue.
+	Propose(cert SyncInfo) error
+	// CommittedBlock returns the most recently committed block.
+	CommittedBlock() *Block
+	// ChainLength returns the number of blocks that need to be chained together in order to commit.
+	ChainLength() int
+}
+
+// ----------------------------------------- BLOCKCHAIN ---------------------------------------------------
+
+var genesisBlock = NewBlock(Hash{}, QuorumCert{}, "", 0, 0)
+
+// GetGenesis returns a pointer to the genesis block, the starting point for the hotstuff blockchain.
+func GetGenesis() *Block {
+	return genesisBlock
+}
+
+const LastBlockKey = "0000000000000000000000000000000000000000000000000000000000000000"
+
+// HSStore implements peer.BlockChain
+
+type Store struct {
+	sync.RWMutex
+	chain map[Hash]*Block
+	// Contains in value the timestamps of uncomitted block at point of chain entry.
+	uncommittedBlocks map[Hash]time.Time
+	// Contains in value duration for committed blocks between chain entry and block commit.
+	committedBlocks map[Hash]time.Duration
+}
+
+func NewHSStore() BlockChain {
+	return &Store{
+		chain:             make(map[Hash]*Block),
+		uncommittedBlocks: make(map[Hash]time.Time),
+		committedBlocks:   make(map[Hash]time.Duration),
+	}
+}
+
+func (store *Store) Store(block *Block) {
+	store.Lock()
+	defer store.Unlock()
+	store.chain[block.Hash()] = block
+	// Set time of storing. Will later be used to define commit latency.
+	store.uncommittedBlocks[block.Hash()] = time.Now()
+}
+
+func (store *Store) Get(hash Hash) (*Block, bool) {
+	store.RLock()
+	defer store.RUnlock()
+	block, ok := store.chain[hash]
+	return block, ok
+}
+
+func (store *Store) Extends(block, target *Block) bool {
+	current := block
+	ok := true
+	for ok && current.View() > target.View() {
+		current, ok = store.Get(current.Parent())
+	}
+	return ok && current.Hash() == target.Hash()
+}
+
+func (store *Store) Commit(block *Block) error {
+	store.Lock()
+	defer store.Unlock()
+	lastTime, ok := store.uncommittedBlocks[block.Hash()]
+	if !ok {
+		return xerrors.Errorf("Block to commit with hash %v is not yet in blockchain", block.Hash())
+	}
+	store.committedBlocks[block.Hash()] = time.Since(lastTime)
+	return nil
+}
