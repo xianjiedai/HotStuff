@@ -2,6 +2,7 @@ package impl
 
 import (
 	"fmt"
+	"go.dedis.ch/cs438/peer/impl/crypto/ecdsa"
 	"strconv"
 	"sync"
 	"time"
@@ -9,95 +10,85 @@ import (
 	"github.com/rs/zerolog"
 	"go.dedis.ch/cs438/peer"
 	"go.dedis.ch/cs438/peer/impl/crypto"
-	"go.dedis.ch/cs438/peer/impl/crypto/bls12"
 	"go.dedis.ch/cs438/peer/impl/modules"
 	"go.dedis.ch/cs438/types"
 	"golang.org/x/xerrors"
 )
 
-
 type Hotstuff struct {
 	node *node
-	
+
 	impl Rules
-	
-	conf 		   peer.HotstuffConfiguration
-	blockChain     peer.BlockChain
-	
+
+	conf       peer.HotstuffConfiguration
+	blockChain peer.BlockChain
+
 	crypto         modules.Crypto
 	leaderRotation modules.LeaderRotation
 	synchronizer   modules.Synchronizer
-	
-	
+
 	sync.Mutex
 	waitingCommands map[types.Command]struct{}
-	lastVote types.View
+	lastVote        types.View
 
-	bExec *types.Block
+	bExec         *types.Block
 	verifiedVotes map[types.Hash][]types.PartialCert // verified votes that could become a QC
 }
 
-
 // ------------------------ PUBLIC INTERFACE -------------------------------------------
-func (n *node) SetHSCommand(cmd types.Command){
+func (n *node) SetHSCommand(cmd types.Command) {
 	n.hotstuff.Lock()
 	defer n.hotstuff.Unlock()
 
 	n.hotstuff.waitingCommands[cmd] = struct{}{}
 }
 
-
 // Get retrieves a block given its hash, attempting to fetching it from other replicas if necessary.
-func (n *node) Get(hash types.Hash) (*types.Block, bool){
+func (n *node) Get(hash types.Hash) (*types.Block, bool) {
 	return n.hotstuff.blockChain.Get(hash)
 }
 
 // Extends checks if the given block extends the branch of the target hash.
-func (n *node) Extends(block, target *types.Block) bool{
+func (n *node) Extends(block, target *types.Block) bool {
 	return n.hotstuff.blockChain.Extends(block, target)
 }
 
-
 // ------------------------ PUBLIC INTERFACE -------------------------------------------
 
-
-
 func hotstuffNew(node *node) Hotstuff {
-	crypto := crypto.New(bls12.New())
+	cryptoIns := crypto.New(ecdsa.New(node.conf.HotstuffConfiguration))
 	leader := &RRLeader{n: node.conf.HotstuffConfiguration.N}
 	impl := NewImpl(!node.conf.HotstuffConfiguration.UseTwoChain)
 	blockChain := NewHSStore()
 	synchronizer := NewSync(node.conf.HotstuffConfiguration.ViewTimeout)
 
-
 	return Hotstuff{
-		node: node,
+		node:            node,
 		waitingCommands: make(map[types.Command]struct{}),
-		conf: node.conf.HotstuffConfiguration,
-		crypto: crypto,
-		leaderRotation: leader,
-		impl: impl,
-		blockChain: blockChain,
-		synchronizer: synchronizer,
+		conf:            node.conf.HotstuffConfiguration,
+		crypto:          cryptoIns,
+		leaderRotation:  leader,
+		impl:            impl,
+		blockChain:      blockChain,
+		synchronizer:    synchronizer,
 	}
 }
 
 func (hs *Hotstuff) hotstuffInit() {
 	hs.impl.Init(hs.node.log, hs.blockChain, hs.synchronizer)
-	hs.synchronizer.Init(hs.node, hs.blockChain, hs, hs.leaderRotation)
+	hs.synchronizer.Init(hs.node, hs.blockChain, hs, hs.leaderRotation, hs.crypto)
 }
 
-func(hs *Hotstuff) getNextCommand() (types.Command, bool){
+func (hs *Hotstuff) getNextCommand() (types.Command, bool) {
 	hs.Lock()
 	defer hs.Unlock()
 
 	for cmd := range hs.waitingCommands {
 		delete(hs.waitingCommands, cmd)
-        return cmd, true
-    }
-    return "", false
+		return cmd, true
+	}
+	return "", false
 }
-
 
 func (hs *Hotstuff) CommittedBlock() *types.Block {
 	hs.Lock()
@@ -209,7 +200,7 @@ func (hs *Hotstuff) OnPropose(proposal types.HSProposeMsg) error { //nolint:gocy
 	}
 	err := hs.synchronizer.AdvanceView(types.NewSyncInfo().WithQC(block.QuorumCert()))
 	if err != nil {
-		return err;
+		return err
 	}
 
 	if block.View() <= hs.lastVote {
@@ -230,9 +221,9 @@ func (hs *Hotstuff) OnPropose(proposal types.HSProposeMsg) error { //nolint:gocy
 	leaderID := hs.leaderRotation.GetLeader(hs.lastVote + 1)
 
 	voteMsg := types.HSVoteMsg{
-		ID: hs.conf.ID,
+		ID:          hs.conf.ID,
 		PartialCert: pc,
-		Deferred: false,
+		Deferred:    false,
 	}
 
 	voteTransport, err := hs.node.conf.MessageRegistry.MarshalMessage(&voteMsg)
@@ -241,14 +232,14 @@ func (hs *Hotstuff) OnPropose(proposal types.HSProposeMsg) error { //nolint:gocy
 	}
 	privMsg := types.PrivateMessage{
 		Recipients: map[string]struct{}{strconv.FormatUint(uint64(leaderID), 10): {}},
-		Msg: &voteTransport,
+		Msg:        &voteTransport,
 	}
 	privTransport, err := hs.node.conf.MessageRegistry.MarshalMessage(&privMsg)
 	if err != nil {
 		return err
 	}
 
-	return hs.node.Broadcast(privTransport);
+	return hs.node.Broadcast(privTransport)
 }
 
 func (hs *Hotstuff) commit(block *types.Block) error {
@@ -295,7 +286,6 @@ func (hs *Hotstuff) ChainLength() int {
 	return hs.impl.ChainLength()
 }
 
-
 // ------------------------------- VOTER -----------------------------------------------------
 // OnVote handles an incoming vote.
 func (hs *Hotstuff) OnVote(vote types.HSVoteMsg) error {
@@ -306,14 +296,13 @@ func (hs *Hotstuff) OnVote(vote types.HSVoteMsg) error {
 		block *types.Block
 		ok    bool
 	)
-	
+
 	// if the block has not arrived at this point we will try to fetch it.
 	block, ok = hs.blockChain.Get(cert.BlockHash())
 	if !ok {
 		hs.node.log.Debug().Msgf("Could not find block for vote: %.8s.", cert.BlockHash())
 		return xerrors.Errorf("Could not find block for vote: %.8s.", cert.BlockHash())
 	}
-	
 
 	if block.View() <= hs.synchronizer.HighQC().View() {
 		// too old
@@ -363,13 +352,10 @@ func (hs *Hotstuff) verifyCert(cert types.PartialCert, block *types.Block) error
 
 	return hs.synchronizer.OnNewView(types.HSNewViewMsg{ID: hs.conf.ID, SyncInfo: types.NewSyncInfo().WithQC(qc)})
 }
+
 // ------------------------------- VOTER -----------------------------------------------------
 
-
-
-
-
- // ------------------------------- RULES IMPL ------------------------------------------
+// ------------------------------- RULES IMPL ------------------------------------------
 type Rules interface {
 	// VoteRule decides whether to vote for the block.
 	VoteRule(proposal types.HSProposeMsg) bool
@@ -390,9 +376,9 @@ type ProposeRuler interface {
 }
 
 type ChainedHotStuff struct {
-	blockChain peer.BlockChain
-	synchronizer modules.Synchronizer
-	log     zerolog.Logger
+	blockChain      peer.BlockChain
+	synchronizer    modules.Synchronizer
+	log             zerolog.Logger
 	useThreeChained bool
 
 	// protocol variables
@@ -403,17 +389,16 @@ type ChainedHotStuff struct {
 // New returns a new chainedhotstuff instance.
 func NewImpl(useThreeChained bool) Rules {
 	return &ChainedHotStuff{
-		bLock: peer.GetGenesis(),
+		bLock:           peer.GetGenesis(),
 		useThreeChained: useThreeChained,
 	}
 }
 
-func (ch * ChainedHotStuff) Init(log zerolog.Logger, blkChain peer.BlockChain, synchronizer modules.Synchronizer) {
-	ch.log = log;
+func (ch *ChainedHotStuff) Init(log zerolog.Logger, blkChain peer.BlockChain, synchronizer modules.Synchronizer) {
+	ch.log = log
 	ch.blockChain = blkChain
 	ch.synchronizer = synchronizer
 }
-
 
 func (hs *ChainedHotStuff) qcRef(qc types.QuorumCert) (*types.Block, bool) {
 	if (types.Hash{}) == qc.BlockHash() {
@@ -443,35 +428,35 @@ func (hs *ChainedHotStuff) CommitRule(block *types.Block) *types.Block {
 			hs.log.Debug().Msgf("COMMIT: ", block2)
 			hs.bLock = block2
 		}
-	
+
 		block3, ok := hs.qcRef(block2.QuorumCert())
 		if !ok {
 			return nil
 		}
-	
+
 		if block1.Parent() == block2.Hash() && block2.Parent() == block3.Hash() {
 			hs.log.Debug().Msgf("DECIDE: ", block3)
 			return block3
 		}
 	} else {
 		if block.Parent() == block1.Hash() && block.View() == block1.View()+1 &&
-		block1.Parent() == block2.Hash() && block1.View() == block2.View()+1 {
+			block1.Parent() == block2.Hash() && block1.View() == block2.View()+1 {
 			hs.log.Debug().Msgf("COMMIT: ", block2)
 			return block2
 		}
 	}
 
 	return nil
-	
+
 }
 
 // VoteRule decides whether to vote for the proposal or not.
 func (hs *ChainedHotStuff) VoteRule(proposal types.HSProposeMsg) bool {
 	if hs.useThreeChained {
 		block := proposal.Block
-		
+
 		qcBlock, haveQCBlock := hs.blockChain.Get(block.QuorumCert().BlockHash())
-		
+
 		safe := false
 		if haveQCBlock && qcBlock.View() > hs.bLock.View() {
 			safe = true
@@ -484,7 +469,7 @@ func (hs *ChainedHotStuff) VoteRule(proposal types.HSProposeMsg) bool {
 				hs.log.Debug().Msgf("OnPropose: safety condition failed")
 			}
 		}
-		
+
 		return safe
 	} else {
 		if proposal.AggregateQC != nil {
@@ -500,12 +485,10 @@ func (hs *ChainedHotStuff) VoteRule(proposal types.HSProposeMsg) bool {
 func (hs *ChainedHotStuff) ChainLength() int {
 	if hs.useThreeChained {
 		return 3
-	}else{
+	} else {
 		return 2
 	}
 }
-
-
 
 // ------------------------------- RULES IMPL ------------------------------------------
 // ------------------- LEADER ---------------------------------
@@ -515,7 +498,7 @@ type ContantLeader struct {
 	leader types.ID
 }
 
-func (l *ContantLeader) GetLeader(types.View) types.ID{
+func (l *ContantLeader) GetLeader(types.View) types.ID {
 	return l.leader
 }
 
@@ -524,9 +507,8 @@ type RRLeader struct {
 	n int
 }
 
-
-func (l *RRLeader) GetLeader(view types.View) types.ID{
-	return types.ID(view%types.View(l.n))
+func (l *RRLeader) GetLeader(view types.View) types.ID {
+	return types.ID(view % types.View(l.n))
 }
 
 // ----------------------------------------- BLOCKCHAIN ---------------------------------------------------
@@ -544,9 +526,9 @@ type HSStore struct {
 
 func NewHSStore() peer.BlockChain {
 	return &HSStore{
-		chain: make(map[types.Hash]*types.Block),
+		chain:             make(map[types.Hash]*types.Block),
 		uncommittedBlocks: make(map[types.Hash]time.Time),
-		committedBlocks: make(map[types.Hash]time.Duration),
+		committedBlocks:   make(map[types.Hash]time.Duration),
 	}
 }
 

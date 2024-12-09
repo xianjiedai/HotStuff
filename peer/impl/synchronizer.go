@@ -73,13 +73,14 @@ func NewSync(viewDuration time.Duration) modules.Synchronizer {
 	}
 }
 
-func (s *Synchronizer) Init(n any, blkChain peer.BlockChain, consensus peer.Consensus, leaderRotation modules.LeaderRotation) {
+func (s *Synchronizer) Init(n any, blkChain peer.BlockChain, consensus peer.Consensus, leaderRotation modules.LeaderRotation, crp modules.Crypto) {
 	s.node = n.(*node)
 	s.logger = n.(*node).log
 	s.blockChain = blkChain
 	s.consensus = consensus
 	s.leaderRotation = leaderRotation
 	// TODO XJ: double-check when to call InitModule()
+	s.crypto = crp
 	s.InitModule()
 
 	//XJ: data race?
@@ -138,6 +139,14 @@ func (s *Synchronizer) HighQC() types.QuorumCert {
 	s.mut.RLock()
 	defer s.mut.RUnlock()
 	return s.highQC
+}
+
+// HighTC returns the highest known TC.
+func (s *Synchronizer) HighTC() types.TimeoutCert {
+	// XJ: data race?
+	s.mut.RLock()
+	defer s.mut.RUnlock()
+	return s.highTC
 }
 
 // View returns the current view.
@@ -437,8 +446,10 @@ func (s *Synchronizer) AdvanceView(syncInfo types.SyncInfo) error {
 			return err
 		}
 		privMsg := types.PrivateMessage{
-			Recipients: map[string]struct{}{strconv.FormatUint(uint64(leader), 10): {}},
-			Msg:        &transpSync,
+			Recipients: map[string]struct{}{
+				strconv.FormatUint(uint64(leader), 10): {},
+			},
+			Msg: &transpSync,
 		}
 		transpPriv, err := s.node.conf.MessageRegistry.MarshalMessage(&privMsg)
 		if err != nil {

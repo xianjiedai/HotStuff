@@ -103,6 +103,9 @@ func NewPeer(conf peer.Configuration) peer.Peer {
 	conf.MessageRegistry.RegisterMessageCallback(types.HSTimeoutMsg{}, HSTimeoutCallback(result))
 	conf.MessageRegistry.RegisterMessageCallback(types.HSNewViewMsg{}, HSNewViewCallback(result))
 
+	//XJ: initial hotstuff
+	result.hotstuff = hotstuffNew(result)
+	result.hotstuff.hotstuffInit()
 	return result
 }
 
@@ -187,7 +190,6 @@ func (n *node) Broadcast(msg transport.Message) error {
 
 	header := transport.NewHeader(origin, origin, origin)
 	pkt := transport.Packet{Header: &header, Msg: &rumorTransport}
-
 	go sendRumorsToRandomAndWaitForAck(n, pkt)
 
 	errPkt := n.conf.MessageRegistry.ProcessPacket(pkt)
