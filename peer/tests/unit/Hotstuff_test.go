@@ -1,15 +1,373 @@
 package unit
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 	z "go.dedis.ch/cs438/internal/testing"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
+	"go.dedis.ch/cs438/transport"
 	"go.dedis.ch/cs438/transport/channel"
+	"go.dedis.ch/cs438/types"
 )
 
+
+func Test_Hotstuff_LeaderSendProposeMsg(t *testing.T) {
+	transp := channel.NewTransport()
+
+	
+	hotstuffConf := z.NewHotstuffTemplate(t, 2)
+	leader := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 0, hotstuffConf, z.WithAutostart(false))
+	
+	follower, err := transp.CreateSocket("127.0.0.1:0")
+	require.NoError(t, err)
+
+	leader.AddPeer(follower.GetAddress())
+
+	leader.Start()
+	defer leader.Stop()
+
+	time.Sleep(time.Second)
+	
+	n1Outs := leader.GetOuts()
+
+
+	time.Sleep(time.Second)
+	
+	// TODO: fix marshalling of Block 
+	require.Equal(t, 1, len(n1Outs))
+	rumor := z.GetRumor(t, n1Outs[0].Msg)
+	require.Equal(t, 1, len(rumor.Rumors))
+	propose := z.GetHSPropose(t, rumor.Rumors[0].Msg)
+	require.Equal(t, hs.ID(0), propose.ID)
+	require.Equal(t, hs.View(1), propose.Block.View())
+	require.Equal(t, hs.GetGenesis().Hash(), propose.Block.Parent())
+	require.Equal(t, hs.ID(0), propose.Block.Proposer())
+	require.NotEqual(t, nil, propose.Block.QuorumCert())
+	require.Equal(t, nil, propose.AggregateQC)
+}
+
+func Test_Hotstuff_NonLeaderDoesntSendProposeMsg(t *testing.T) {
+	transp := channel.NewTransport()
+
+	
+	hotstuffConf := z.NewHotstuffTemplate(t, 2)
+	nonLeader := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAutostart(false))
+	
+	follower, err := transp.CreateSocket("127.0.0.1:0")
+	require.NoError(t, err)
+
+	nonLeader.AddPeer(follower.GetAddress())
+
+	nonLeader.Start()
+	defer nonLeader.Stop()
+
+	time.Sleep(time.Second)
+	
+	n1Outs := nonLeader.GetOuts()
+
+	time.Sleep(time.Second)
+
+	require.Equal(t, 0, len(n1Outs))
+}
+
+
+
+func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
+	transp := channel.NewTransport()
+
+	
+	hotstuffConf := z.NewHotstuffTemplate(t, 2)
+	follower := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAutostart(false))
+	leader, err := z.NewSenderSocket(transp, "127.0.0.1:0")
+	require.NoError(t, err)
+
+
+	follower.AddPeer(leader.GetAddress())
+
+	// We only start the follower and use the leader socket to send messages
+	follower.Start()
+	defer follower.Stop()
+
+	
+	qc, err := follower.CreateQC(hs.GetGenesis(), []hs.PartialCert{})
+	require.NoError(t, err)
+	
+	proposeMsg := hs.ProposeMsg{
+		ID: 0,
+		AggregateQC: nil,
+		Block: hs.NewBlock(hs.GetGenesis().Hash(), qc, "TEST_CMD", hs.View(1), hs.ID(0)),
+	}
+	transpMsg, err := follower.GetRegistry().MarshalMessage(&proposeMsg)
+	require.NoError(t, err)
+	
+	header := transport.NewHeader(leader.GetAddress(), leader.GetAddress(), follower.GetAddr())
+	
+	packet := transport.Packet{
+		Header: &header,
+		Msg:    &transpMsg,
+	}
+	
+	err = leader.Send(follower.GetAddr(), packet, 0)
+	require.NoError(t, err)
+	
+	time.Sleep(time.Second)
+
+	n1Outs := follower.GetOuts()
+
+	time.Sleep(time.Second)
+
+	// TODO: Currently no response since the follower fails handling the packet
+	require.Equal(t, 1, len(n1Outs))
+
+	rumor := z.GetRumor(t, n1Outs[0].Msg)
+	require.Equal(t, 1, len(rumor.Rumors))
+	private := z.GetPrivate(t, rumor.Rumors[0].Msg)
+	vote := z.GetHSVote(t, private.Msg)
+	require.Equal(t, hs.ID(0), vote.ID)
+	require.Equal(t, false, vote.Deferred)
+	cert := vote.PartialCert
+	require.Equal(t, proposeMsg.Block.Hash(), cert.BlockHash())
+	// TODO: Verify signature
+	require.Equal(t, hs.ID(1), cert.Signer())
+	
+	// view increased by one
+	require.Equal(t, hs.View(2), follower.GetSyncView())
+}
+
+
+func Test_Hotstuff_FollowerIngoreProposalWithWrongSig(t *testing.T) {
+	transp := channel.NewTransport()
+
+	
+	hotstuffConf := z.NewHotstuffTemplate(t, 2)
+	follower := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAutostart(false))
+	leader, err := z.NewSenderSocket(transp, "127.0.0.1:0")
+	require.NoError(t, err)
+
+
+	follower.AddPeer(leader.GetAddress())
+
+	// We only start the follower and use the leader socket to send messages
+	follower.Start()
+	defer follower.Stop()
+
+	qc, err := follower.CreateQC(hs.GetGenesis(), []hs.PartialCert{})
+	require.NoError(t, err)
+
+	// create a block with signature for Genesis but hash for parent of genesis -> wrong signature
+	block := hs.NewBlock(hs.GetGenesis().Parent(), qc, "TEST_CMD", hs.View(1), hs.ID(0))
+	
+	proposeMsg := hs.ProposeMsg{
+		ID: 0,
+		AggregateQC: nil,
+		Block: block,
+	}
+	transpMsg, err := follower.GetRegistry().MarshalMessage(&proposeMsg)
+	require.NoError(t, err)
+	
+	header := transport.NewHeader(leader.GetAddress(), leader.GetAddress(), follower.GetAddr())
+	
+	packet := transport.Packet{
+		Header: &header,
+		Msg:    &transpMsg,
+	}
+	
+	err = leader.Send(follower.GetAddr(), packet, 0)
+	require.NoError(t, err)
+	
+	time.Sleep(time.Second)
+
+	n1Outs := follower.GetOuts()
+
+	time.Sleep(time.Second)
+
+	require.Equal(t, 0, len(n1Outs))
+}
+
+
+func Test_Hotstuff_FollowerIngoreProposalWithWrongLeader(t *testing.T) {
+	transp := channel.NewTransport()
+
+	
+	hotstuffConf := z.NewHotstuffTemplate(t, 2)
+	follower := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAutostart(false))
+	leader, err := z.NewSenderSocket(transp, "127.0.0.1:0")
+	require.NoError(t, err)
+
+
+	follower.AddPeer(leader.GetAddress())
+
+	// We only start the follower and use the leader socket to send messages
+	follower.Start()
+	defer follower.Stop()
+
+	qc, err := follower.CreateQC(hs.GetGenesis(), []hs.PartialCert{})
+	require.NoError(t, err)
+
+	// block is created by ID 1 but leader has ID 0
+	block := hs.NewBlock(hs.GetGenesis().Hash(), qc, "TEST_CMD", hs.View(1), hs.ID(1))
+	
+	proposeMsg := hs.ProposeMsg{
+		ID: 0,
+		AggregateQC: nil,
+		Block: block,
+	}
+	transpMsg, err := follower.GetRegistry().MarshalMessage(&proposeMsg)
+	require.NoError(t, err)
+	
+	header := transport.NewHeader(leader.GetAddress(), leader.GetAddress(), follower.GetAddr())
+	
+	packet := transport.Packet{
+		Header: &header,
+		Msg:    &transpMsg,
+	}
+	
+	err = leader.Send(follower.GetAddr(), packet, 0)
+	require.NoError(t, err)
+	
+	time.Sleep(time.Second)
+
+	n1Outs := follower.GetOuts()
+
+	time.Sleep(time.Second)
+
+	require.Equal(t, 0, len(n1Outs))
+}
+
+func Test_Hotstuff_FollowerIngoreProposalWithWrongLeader2(t *testing.T) {
+	transp := channel.NewTransport()
+
+	
+	hotstuffConf := z.NewHotstuffTemplate(t, 2)
+	follower := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAutostart(false))
+	leader, err := z.NewSenderSocket(transp, "127.0.0.1:0")
+	require.NoError(t, err)
+
+
+	follower.AddPeer(leader.GetAddress())
+
+	// We only start the follower and use the leader socket to send messages
+	follower.Start()
+	defer follower.Stop()
+
+	qc, err := follower.CreateQC(hs.GetGenesis(), []hs.PartialCert{})
+	require.NoError(t, err)
+
+	// Block is correct
+	block := hs.NewBlock(hs.GetGenesis().Hash(), qc, "TEST_CMD", hs.View(1), hs.ID(0))
+	
+	proposeMsg := hs.ProposeMsg{
+		// propose message not from leader
+		ID: 1,
+		AggregateQC: nil,
+		Block: block,
+	}
+	transpMsg, err := follower.GetRegistry().MarshalMessage(&proposeMsg)
+	require.NoError(t, err)
+	
+	header := transport.NewHeader(leader.GetAddress(), leader.GetAddress(), follower.GetAddr())
+	
+	packet := transport.Packet{
+		Header: &header,
+		Msg:    &transpMsg,
+	}
+	
+	err = leader.Send(follower.GetAddr(), packet, 0)
+	require.NoError(t, err)
+	
+	time.Sleep(time.Second)
+
+	n1Outs := follower.GetOuts()
+
+	time.Sleep(time.Second)
+
+	require.Equal(t, 0, len(n1Outs))
+}
+
+
+
+func Test_Hotstuff_LeaderAcceptVoteMsg(t *testing.T) {
+	transp := channel.NewTransport()
+
+	
+	hotstuffConf := z.NewHotstuffTemplate(t, 2)
+	// node1 comunicates with socket directly and socket creates responses with the help of "node0"
+	node0 := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 0, hotstuffConf)
+	node1 := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf)
+	
+	socket, err := transp.CreateSocket("127.0.0.1:0")
+	require.NoError(t, err)
+
+	node1.AddPeer(socket.GetAddress())
+
+	node1.Start()
+	defer node1.Stop()
+
+	time.Sleep(time.Second)
+	
+	n1Outs := node0.GetOuts()
+	rumor := z.GetRumor(t, n1Outs[0].Msg)
+	propose := z.GetHSPropose(t, rumor.Rumors[0].Msg)
+	block := propose.Block
+
+
+
+
+	cert, err := node0.CreatePartialCert(block)
+	require.NoError(t, err)
+
+	voteMsg := hs.VoteMsg{
+		ID:          hs.ID(1),
+		PartialCert: cert,
+		Deferred:    false,
+	}
+
+	voteTransport, err := node0.GetRegistry().MarshalMessage(&voteMsg)
+	require.NoError(t, err)
+
+	privMsg := types.PrivateMessage{
+		Recipients: map[string]struct{}{strconv.FormatUint(uint64(1), 10): {}},
+		Msg:        &voteTransport,
+	}
+	privTransport, err := node0.GetRegistry().MarshalMessage(&privMsg)
+	require.NoError(t, err)
+
+	rumorMsg := types.RumorsMessage{
+		Rumors: []types.Rumor{{
+			Origin:   socket.GetAddress(),
+			Sequence: 1,
+			Msg:      &privTransport,
+		}},
+	}
+	rumorTransport, err := node0.GetRegistry().MarshalMessage(&rumorMsg)
+	require.NoError(t, err)
+
+	header := transport.NewHeader(socket.GetAddress(), socket.GetAddress(), node1.GetAddr())
+	
+	packet := transport.Packet{
+		Header: &header,
+		Msg:    &rumorTransport,
+	}
+	
+	err = socket.Send(node1.GetAddr(), packet, 0)
+	require.NoError(t, err)
+
+	// insert the block already inside node1 to work with it
+	node1.InsertBlock(block)
+
+	time.Sleep(time.Second)
+
+	//TODO Check response
+
+}
+
+
+
+
+/*
 
 func Test_Hotstuff_SendProposeMsg(t *testing.T) {
 	transp := channel.NewTransport()
@@ -25,33 +383,14 @@ func Test_Hotstuff_SendProposeMsg(t *testing.T) {
 	node2 := nodes[1]
 
 	node1.AddPeer(node2.GetAddr())
-	node1.SetHSCommand("TESTCMD")
 
 	node1.Start()
 	defer node1.Stop()
 	node2.Start()
 	defer node2.Stop()
 
-	time.Sleep(time.Second)
-	
-	n1Outs := node1.GetOuts()
-	n2Outs := node2.GetOuts()
-
-
-	time.Sleep(time.Second)
-
-	require.Equal(t, 0, len(n2Outs))
-	
-	require.Equal(t, 1, len(n1Outs))
-	rumor := z.GetRumor(t, n1Outs[0].Msg)
-	require.Equal(t, 1, len(rumor.Rumors))
-	propose := z.GetHSPropose(t, rumor.Rumors[0].Msg)
-	require.Equal(t, propose.ID, hs.ID(0))
-	require.Equal(t, propose.Block.Parent(), hs.GetGenesis().Hash())
-
-
-	// TODO check if node1 has sent message
 }
 
+*/
 
 // TODO implement other unit tests

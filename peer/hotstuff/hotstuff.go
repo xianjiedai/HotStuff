@@ -14,8 +14,12 @@ type BlockChain interface {
 	// Store stores a block in the blockchain.
 	Store(*Block)
 
-	// Get retrieves a block given its hash, attempting to fetching it from other replicas if necessary.
+	// Searches locally for a block	
+	LocalGet(Hash) (*Block, bool)
+
+	// get block (also from the network if needed)
 	Get(Hash) (*Block, bool)
+
 
 	// Extends checks if the given block extends the branch of the target hash.
 	Extends(block, target *Block) bool
@@ -29,8 +33,11 @@ type HotstuffConsensus interface {
 
 	TryPropose(SyncInfo) error
 
+	// Get retrieves a block given its hash locally.
+	LocalGet(Hash) (*Block, bool)
+
 	// Get retrieves a block given its hash, attempting to fetching it from other replicas if necessary.
-	Get(Hash) (*Block, bool)
+	GetBlock(Hash) (*Block, bool)
 
 	// Extends checks if the given block extends the branch of the target hash.
 	Extends(block, target *Block) bool
@@ -93,6 +100,7 @@ const LastBlockKey = "0000000000000000000000000000000000000000000000000000000000
 
 type Store struct {
 	sync.RWMutex
+	conf Configuration
 	chain map[Hash]*Block
 	// Contains in value the timestamps of uncomitted block at point of chain entry.
 	uncommittedBlocks map[Hash]time.Time
@@ -100,8 +108,9 @@ type Store struct {
 	committedBlocks map[Hash]time.Duration
 }
 
-func NewHSStore() BlockChain {
+func NewHSStore(conf Configuration) BlockChain {
 	return &Store{
+		conf: conf,
 		chain:             make(map[Hash]*Block),
 		uncommittedBlocks: make(map[Hash]time.Time),
 		committedBlocks:   make(map[Hash]time.Duration),
@@ -116,11 +125,19 @@ func (store *Store) Store(block *Block) {
 	store.uncommittedBlocks[block.Hash()] = time.Now()
 }
 
-func (store *Store) Get(hash Hash) (*Block, bool) {
+func (store *Store) LocalGet(hash Hash) (*Block, bool) {
 	store.RLock()
 	defer store.RUnlock()
 	block, ok := store.chain[hash]
 	return block, ok
+}
+func (store *Store) Get(hash Hash) (*Block, bool) {
+	block, ok := store.LocalGet(hash)
+	if ok {
+		return block, ok
+	}
+	time.Sleep(store.conf.NetworkDelay)
+	return store.LocalGet(hash)
 }
 
 func (store *Store) Extends(block, target *Block) bool {

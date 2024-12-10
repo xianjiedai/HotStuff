@@ -3,3 +3,4 @@
 -   Dont handle forks
 -   View timouts are handled inside the view timeout duration (otherwise problem)
 -   Peerster delivers mesages in order -> doesnt have to fetch blocks from other peers
+-   After network delay all messages were received
