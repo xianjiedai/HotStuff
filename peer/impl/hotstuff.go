@@ -2,9 +2,10 @@ package impl
 
 import (
 	"fmt"
-	"go.dedis.ch/cs438/peer/hotstuff/crypto/ecdsa"
 	"strconv"
 	"sync"
+
+	"go.dedis.ch/cs438/peer/hotstuff/crypto/ecdsa"
 
 	"github.com/rs/zerolog"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
@@ -91,11 +92,13 @@ func (hs *Hotstuff) getNextCommand() (hs.Command, bool) {
 	hs.Lock()
 	defer hs.Unlock()
 
+	/*
 	for cmd := range hs.waitingCommands {
 		delete(hs.waitingCommands, cmd)
 		return cmd, true
-	}
-	return "", false
+	}*/
+
+	return "CMD_MSG", true
 }
 
 func (hot *Hotstuff) CommittedBlock() *hs.Block {
@@ -521,5 +524,5 @@ type RRLeader struct {
 }
 
 func (l *RRLeader) GetLeader(view hs.View) hs.ID {
-	return hs.ID(view % hs.View(l.n))
+	return hs.ID((view-1) % hs.View(l.n))
 }

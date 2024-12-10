@@ -2,7 +2,6 @@
 package impl
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"sync"
@@ -112,13 +111,8 @@ func (s *Synchronizer) stopTimeoutTimer() {
 }
 
 // Start starts the synchronizer with the given context.
-func (s *Synchronizer) Start(ctx context.Context) error {
+func (s *Synchronizer) Start() error {
 	s.startTimeoutTimer()
-
-	go func() {
-		<-ctx.Done()
-		s.stopTimeoutTimer()
-	}()
 
 	// start the initial proposal
 	if view := s.View(); view == 1 && s.leaderRotation.GetLeader(view) == s.configuration.ID {

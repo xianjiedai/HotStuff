@@ -1,8 +1,6 @@
 package modules
 
 import (
-	"context"
-
 	hs "go.dedis.ch/cs438/peer/hotstuff"
 )
 
@@ -26,7 +24,7 @@ type Synchronizer interface {
 	// HighTC returns the highest known TC.
 	HighTC() hs.TimeoutCert
 	// Start starts the synchronizer with the given context.
-	Start(context.Context) error
+	Start() error
 	// OnLocalTimeout is called when a local timeout happens.
 	OnLocalTimeout(view hs.View) error
 	// OnRemoteTimeout handles an incoming timeout from a remote replica.
