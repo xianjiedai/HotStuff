@@ -23,7 +23,7 @@ func (n *node) SignMsg(message []byte) (signature hs.QuorumSignature, err error)
 
 // TestAdvanceView: call synchronizer.AdvanceView
 func (n *node) TestAdvanceView(syncInfo hs.SyncInfo) error {
-	return n.hotstuff.synchronizer.AdvanceView(syncInfo)
+	return n.HSAdvanceView(syncInfo)
 }
 
 func (n *node) GetSyncView() hs.View {
