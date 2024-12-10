@@ -62,7 +62,7 @@ func (n *node) Extends(block, target *hs.Block) bool {
 // ------------------------ PUBLIC INTERFACE -------------------------------------------
 
 func hotstuffNew(node *node) *Hotstuff {
-	cryptoIns := crypto.New(ecdsa.New(node.conf.HotstuffConfiguration))
+	cryptoIns := crypto.New(ecdsa.New(node.conf.HotstuffConfiguration, node.log))
 	leader := &RRLeader{n: node.conf.HotstuffConfiguration.N}
 	chainedHS := NewChainedHS(!node.conf.HotstuffConfiguration.UseTwoChain)
 	blockChain := hs.NewHSStore()
