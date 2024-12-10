@@ -36,4 +36,5 @@ type Crypto interface {
 	VerifyTimeoutCert(tc hs.TimeoutCert) bool
 	// VerifyAggregateQC verifies an AggregateQC.
 	VerifyAggregateQC(aggQC hs.AggregateQC) (highQC hs.QuorumCert, ok bool)
+	Init(chain hs.BlockChain, configuration hs.Configuration)
 }

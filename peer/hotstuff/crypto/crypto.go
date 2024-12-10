@@ -19,6 +19,11 @@ func New(impl modules.CryptoBase) modules.Crypto {
 	return &crypto{CryptoBase: impl}
 }
 
+func (c *crypto) Init(bc hs.BlockChain, conf hs.Configuration) {
+	c.blockChain = bc
+	c.configuration = conf
+}
+
 // CreatePartialCert signs a single block and returns the partial certificate.
 func (c crypto) CreatePartialCert(block *hs.Block) (cert hs.PartialCert, err error) {
 	sig, err := c.Sign(block.ToBytes())

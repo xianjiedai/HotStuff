@@ -41,3 +41,15 @@ func (n *node) GetSyncHighQC() hs.QuorumCert {
 func (n *node) GetNextLeader(view hs.View) hs.ID {
 	return n.hotstuff.leaderRotation.GetLeader(view)
 }
+
+func (n *node) GetHTID() hs.ID {
+	return n.hotstuff.conf.ID
+}
+
+func (n *node) CreatePartialCert(block *hs.Block) (cert hs.PartialCert, err error) {
+	return n.hotstuff.crypto.CreatePartialCert(block)
+}
+
+func (n *node) InsertBlock(block *hs.Block) {
+	n.hotstuff.blockChain.Store(block)
+}

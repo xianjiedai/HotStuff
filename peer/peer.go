@@ -106,6 +106,11 @@ type HTTest interface {
 	TestAdvanceView(syncInfo hs.SyncInfo) error
 	SignMsg(message []byte) (signature hs.QuorumSignature, err error)
 	CreateTC(view hs.View, timeouts []hs.TimeoutMsg) (cert hs.TimeoutCert, err error)
+	CreateQC(block *hs.Block, signatures []hs.PartialCert) (cert hs.QuorumCert, err error)
 	GetSyncHighTC() hs.TimeoutCert
+	GetSyncHighQC() hs.QuorumCert
 	GetNextLeader(view hs.View) hs.ID
+	GetHTID() hs.ID
+	InsertBlock(block *hs.Block)
+	CreatePartialCert(block *hs.Block) (cert hs.PartialCert, err error)
 }

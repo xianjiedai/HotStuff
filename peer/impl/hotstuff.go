@@ -68,6 +68,8 @@ func hotstuffNew(node *node) *Hotstuff {
 	blockChain := hs.NewHSStore()
 	synchronizer := NewSync(node.conf.HotstuffConfiguration.ViewTimeout, node)
 
+	cryptoIns.Init(blockChain, node.conf.HotstuffConfiguration)
+
 	return &Hotstuff{
 		waitingCommands: make(map[hs.Command]struct{}),
 		conf:            node.conf.HotstuffConfiguration,
@@ -104,13 +106,16 @@ func (hot *Hotstuff) CommittedBlock() *hs.Block {
 
 // StopVoting ensures that no voting happens in a view earlier than `view`.
 func (hot *Hotstuff) StopVoting(view hs.View) {
+	hot.Lock()
 	if hot.lastVote < view {
 		hot.lastVote = view
 	}
+	hot.Unlock()
 }
 
 // Propose creates a new proposal.
 func (n *node) Propose(cert hs.SyncInfo) error {
+
 	hot := n.hotstuff
 	hot.log.Debug().Msg("Propose")
 
