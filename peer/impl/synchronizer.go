@@ -74,7 +74,6 @@ func (s *Synchronizer) Init(blkChain hs.BlockChain, leaderRotation modules.Leade
 	s.blockChain = blkChain
 	//s.consensus = consensus
 	s.leaderRotation = leaderRotation
-	// TODO XJ: double-check when to call InitModule()
 	s.crypto = crp
 	s.InitModule()
 
@@ -123,7 +122,12 @@ func (s *Synchronizer) Start(ctx context.Context) error {
 
 	// start the initial proposal
 	if view := s.View(); view == 1 && s.leaderRotation.GetLeader(view) == s.configuration.ID {
-		return s.node.Propose(s.SyncInfo())
+		go func() {
+			err := s.node.Propose(s.SyncInfo())
+			if err != nil {
+				s.logger.Error().Msgf("Start(): Failed to Propose at initial of synchronizer: %v", err)
+			}
+		}()
 	}
 	return nil
 }
@@ -406,6 +410,7 @@ func (s *Synchronizer) AdvanceView(syncInfo hs.SyncInfo) error {
 	}
 
 	// timeout from myself will pass
+	//(return & stop at here)
 	if v < s.View() {
 		return nil
 	}
@@ -428,11 +433,18 @@ func (s *Synchronizer) AdvanceView(syncInfo hs.SyncInfo) error {
 	// TODO XI: start new View and timeout (DONE)
 	s.logger.Debug().Msgf("I need to use this variable to get rid of the linter %t", timeout)
 	// ViewChangeEvent is used to calculate metric: numView++; numTimeout ++ if timeout
-	// s.eventLoop.AddEvent(ViewChangeEvent{View: newView, Timeout: timeout})
 
 	leader := s.leaderRotation.GetLeader(newView)
 	if leader == s.configuration.ID {
-		return s.node.Propose(syncInfo)
+		go func() {
+			// XJ: set a 2 seconds interval before actually propose a msg
+			time.Sleep(2 * time.Second)
+			err := s.node.Propose(syncInfo)
+			if err != nil {
+				s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
+			}
+		}()
+		return nil
 	} else {
 		syncMsg := hs.NewViewMsg{ID: s.configuration.ID, SyncInfo: syncInfo}
 		transpSync, err := s.node.conf.MessageRegistry.MarshalMessage(&syncMsg)
