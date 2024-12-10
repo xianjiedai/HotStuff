@@ -14,8 +14,6 @@ import (
 	"go.dedis.ch/cs438/peer/hotstuff/modules"
 )
 
-
-
 const (
 	// PrivateKeyFileType is the PEM type for a private key.
 	PrivateKeyFileType = "ECDSA PRIVATE KEY"
@@ -26,7 +24,7 @@ const (
 var (
 	_ hs.QuorumSignature = (*crypto.Multi[*Signature])(nil)
 	_ hs.IDSet           = (*crypto.Multi[*Signature])(nil)
-	_ crypto.Signature         = (*Signature)(nil)
+	_ crypto.Signature   = (*Signature)(nil)
 )
 
 // Signature is an ECDSA signature.
@@ -70,9 +68,10 @@ type ecdsaBase struct {
 }
 
 // New returns a new instance of the BLS12 CryptoBase implementation.
-func New(conf hs.Configuration) modules.CryptoBase {
+func New(conf hs.Configuration, logger zerolog.Logger) modules.CryptoBase {
 	return &ecdsaBase{
 		configuration: conf,
+		logger:        logger,
 	}
 }
 

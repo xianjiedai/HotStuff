@@ -54,8 +54,11 @@ type eddsaBase struct {
 }
 
 // New returns a new instance of the EDDSA CryptoBase implementation.
-func New(conf hs.Configuration) modules.CryptoBase {
-	return &eddsaBase{configuration: conf}
+func New(conf hs.Configuration, logger zerolog.Logger) modules.CryptoBase {
+	return &eddsaBase{
+		configuration: conf,
+		logger:        logger,
+	}
 }
 
 func (ed *eddsaBase) privateKey() ed25519.PrivateKey {
