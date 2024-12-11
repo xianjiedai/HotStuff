@@ -5,6 +5,7 @@ import (
 	z "go.dedis.ch/cs438/internal/testing"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
 	"go.dedis.ch/cs438/transport/channel"
+	"strings"
 	"testing"
 	"time"
 )
@@ -41,7 +42,7 @@ import (
 		when receiving a proposal, advance view to the latest
 */
 
-// TODO XJ: marshal interface error
+// TODO XJ: marshal interface error (failed)
 // Test_HT_RemoteTimeout_LessQuorum (Test 2.1): test when remote timeout (less than quorum)
 func Test_HT_RemoteTimeout_LessQuorum(t *testing.T) {
 	transp := channel.NewTransport()
@@ -50,25 +51,13 @@ func Test_HT_RemoteTimeout_LessQuorum(t *testing.T) {
 	hotstuffConf := z.NewHotstuffTemplate(t, nrNodes)
 	for i := 0; i < nrNodes; i++ {
 		nodes[i] =
-			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf)
+			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAutostart(false))
 		defer nodes[i].Stop()
 	}
 	node0 := nodes[0]
 	node1 := nodes[1]
-	node2 := nodes[2]
-	node3 := nodes[3]
 	node0.AddPeer(node1.GetAddr())
-	//node0.AddPeer(node2.GetAddr())
-	//node0.AddPeer(node3.GetAddr())
 	node1.AddPeer(node0.GetAddr())
-	//node1.AddPeer(node2.GetAddr())
-	//node1.AddPeer(node3.GetAddr())
-	node2.AddPeer(node0.GetAddr())
-	node2.AddPeer(node1.GetAddr())
-	node2.AddPeer(node3.GetAddr())
-	node3.AddPeer(node0.GetAddr())
-	node3.AddPeer(node1.GetAddr())
-	node3.AddPeer(node2.GetAddr())
 
 	currView := node1.Peer.GetSyncView()
 	require.Equal(t, hs.View(0), node1.Peer.GetHTStopVote())
@@ -95,7 +84,7 @@ func Test_HT_RemoteTimeout_LessQuorum(t *testing.T) {
 	require.Equal(t, true, node0.Peer.CheckSyncTimeoutMap(currView, node0.Peer.GetHTID()))
 }
 
-// TODO XJ: marshal interface error
+// TODO XJ: marshal interface error (failed)
 // Test_HT_RemoteTimeout_Quorum (Test 2.2): test when remote timeout (larger or equal to quorum)
 func Test_HT_RemoteTimeout_Quorum(t *testing.T) {
 	transp := channel.NewTransport()
@@ -104,7 +93,7 @@ func Test_HT_RemoteTimeout_Quorum(t *testing.T) {
 	hotstuffConf := z.NewHotstuffTemplate(t, nrNodes)
 	for i := 0; i < nrNodes; i++ {
 		nodes[i] =
-			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf)
+			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAutostart(false))
 		defer nodes[i].Stop()
 	}
 	node0 := nodes[0]
@@ -143,9 +132,13 @@ func Test_HT_RemoteTimeout_Quorum(t *testing.T) {
 
 	//2. broadcast hs.TimeoutMsg (send timeout msg to other known peers)
 	n1Outs := node1.GetOuts()
-	require.Equal(t, 1, len(n1Outs))
+	require.LessOrEqual(t, 4, len(n1Outs))
 	n0Outs := node0.GetOuts()
-	require.Equal(t, 1, len(n0Outs))
+	require.LessOrEqual(t, 4, len(n0Outs))
+	n2Outs := node2.GetOuts()
+	require.LessOrEqual(t, 4, len(n2Outs))
+	n3Outs := node3.GetOuts()
+	require.LessOrEqual(t, 4, len(n3Outs))
 	//3. sync timeout map is updated with one
 	require.Equal(t, true, node0.Peer.CheckSyncTimeoutMap(currView, node0.Peer.GetHTID()))
 	require.Equal(t, true, node0.Peer.CheckSyncTimeoutMap(currView, node1.Peer.GetHTID()))
@@ -176,7 +169,7 @@ func Test_HT_LocalTimeout(t *testing.T) {
 	hotstuffConf := z.NewHotstuffTemplate(t, nrNodes)
 	for i := 0; i < nrNodes; i++ {
 		nodes[i] =
-			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf)
+			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAutostart(false))
 		defer nodes[i].Stop()
 	}
 
@@ -211,7 +204,7 @@ func Test_HT_AdvanceTC(t *testing.T) {
 	hotstuffConf := z.NewHotstuffTemplate(t, nrNodes)
 	for i := 0; i < nrNodes; i++ {
 		nodes[i] =
-			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf)
+			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAutostart(false))
 		defer nodes[i].Stop()
 	}
 
@@ -255,10 +248,13 @@ func Test_HT_AdvanceTC(t *testing.T) {
 	require.Equal(t, hs.View(fakeViewNum), node1.Peer.GetSyncHighTC().View())
 	require.Equal(t, tc.Signature(), node1.Peer.GetSyncHighTC().Signature())
 
-	// synchronizer must have sent a latest newview msg to next leader
+	// synchronizer must have sent a latest newview msg to next leader in a private msg
+	//due to the rest of nodes are disabled, node may retry
+	//but there must be "newviewmsg" wrapped in the outgoing pkg.Msg.Payload
 	n1Outs := node1.GetOuts()
 	require.LessOrEqual(t, 1, len(n1Outs))
-	require.Equal(t, hs.ID(1), node1.Peer.GetNextLeader(hs.View(fakeViewNum+1)))
+	j, _ := n1Outs[0].Msg.Payload.MarshalJSON()
+	require.Equal(t, true, strings.Contains(string(j), "newviewmsg"))
 
 }
 
@@ -271,7 +267,7 @@ func Test_HT_Advance_QC(t *testing.T) {
 	hotstuffConf := z.NewHotstuffTemplate(t, nrNodes)
 	for i := 0; i < nrNodes; i++ {
 		nodes[i] =
-			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf)
+			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAutostart(false))
 		defer nodes[i].Stop()
 	}
 
@@ -310,8 +306,8 @@ func Test_HT_Advance_QC(t *testing.T) {
 
 	time.Sleep(time.Second * 3)
 
-	// synchronizer must have the same view number as fakeViewNum + 1
-	// since received a valid TC for the first time
+	// synchronizer must have increased the view number by 1
+	// since received a valid QC for the first time
 	require.Equal(t, currView+1, node1.Peer.GetSyncView())
 
 	// synchronizer must have the latest TC
@@ -319,7 +315,10 @@ func Test_HT_Advance_QC(t *testing.T) {
 	require.Equal(t, qc.Signature(), node1.Peer.GetSyncHighQC().Signature())
 
 	// synchronizer must have sent a latest newview msg to next leader
+	//due to the rest of nodes are disabled, node may retry
+	//but there must be "propose" wrapped in the outgoing pkg.Msg.Payload since the next leader is node1 itself
 	n1Outs := node1.GetOuts()
 	require.LessOrEqual(t, 1, len(n1Outs))
-	require.Equal(t, hs.ID(currView+1), node1.Peer.GetNextLeader(currView+1))
+	j, _ := n1Outs[0].Msg.Payload.MarshalJSON()
+	require.Equal(t, true, strings.Contains(string(j), "propose"))
 }

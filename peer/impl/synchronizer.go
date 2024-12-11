@@ -2,7 +2,6 @@
 package impl
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"sync"
@@ -20,10 +19,8 @@ type Synchronizer struct {
 	blockChain hs.BlockChain
 	//consensus      hs.Consensus
 	crypto         modules.Crypto
-	configuration  hs.Configuration
 	leaderRotation modules.LeaderRotation
-	logger         zerolog.Logger
-	node           *node
+	logger         *zerolog.Logger
 
 	mut         sync.RWMutex // to protect the following
 	currentView hs.View
@@ -57,20 +54,20 @@ func (s *Synchronizer) InitModule() {
 }
 
 // New creates a new Synchronizer.
-func NewSync(viewDuration time.Duration, n *node) modules.Synchronizer {
+func NewSync(viewDuration time.Duration, log *zerolog.Logger) *Synchronizer {
 	return &Synchronizer{
-		node:          n,
-		currentView:   1,
-		configuration: n.conf.HotstuffConfiguration,
-		duration:      viewDuration,
-		timer:         oneShotTimer{time.AfterFunc(0, func() {})}, // dummy timer that will be replaced after start() is called
+		currentView: 1,
+		logger:      log,
+
+		duration: viewDuration,
+		timer:    oneShotTimer{time.AfterFunc(0, func() {})}, // dummy timer that will be replaced after start() is called
 
 		timeouts: make(map[hs.View]map[hs.ID]hs.TimeoutMsg),
 	}
 }
 
-func (s *Synchronizer) Init(blkChain hs.BlockChain, leaderRotation modules.LeaderRotation, crp modules.Crypto) {
-	s.logger = s.node.log
+func (s *Synchronizer) Init(blkChain hs.BlockChain, leaderRotation modules.LeaderRotation, crp modules.Crypto, log *zerolog.Logger) {
+	s.logger = log
 	s.blockChain = blkChain
 	//s.consensus = consensus
 	s.leaderRotation = leaderRotation
@@ -90,14 +87,15 @@ func (t oneShotTimer) Stop() bool {
 	return t.timerDoNotUse.Stop()
 }
 
-func (s *Synchronizer) StartTimeoutTimer() {
+func (n *node) HSstartTimeoutTimer() {
+	s := n.hotstuff.synchronizer
 	// Store the view in a local variable to avoid calling s.View() in the closure below,
 	// thus avoiding a data race.
 	view := s.View()
 	// It is important that the timer is NOT reused because then the view would be wrong.
 	s.timer = oneShotTimer{time.AfterFunc(s.duration, func() {
 		// The event loop will execute onLocalTimeout for us.
-		s.OnLocalTimeout(view)
+		n.HSOnLocalTimeout(view)
 		// s.eventLoop.AddEvent(TimeoutEvent{view})
 	})}
 }
@@ -112,18 +110,22 @@ func (s *Synchronizer) stopTimeoutTimer() {
 }
 
 // Start starts the synchronizer with the given context.
-func (s *Synchronizer) Start(ctx context.Context) error {
-	s.StartTimeoutTimer()
+func (n *node) SyncronizerStart() error {
+	s := n.hotstuff.synchronizer
+	n.HSstartTimeoutTimer()
 
-	go func() {
-		<-ctx.Done()
-		s.stopTimeoutTimer()
-	}()
+	/*
+		// use context to stop timer to prevent leakage
+		go func() {
+				<-ctx.Done()
+				s.stopTimeoutTimer()
+			}()
+	*/
 
 	// start the initial proposal
-	if view := s.View(); view == 1 && s.leaderRotation.GetLeader(view) == s.configuration.ID {
+	if view := s.View(); view == 1 && s.leaderRotation.GetLeader(view) == n.hotstuff.conf.ID {
 		go func() {
-			err := s.node.Propose(s.SyncInfo())
+			err := n.Propose(s.SyncInfo())
 			if err != nil {
 				s.logger.Error().Msgf("Start(): Failed to Propose at initial of synchronizer: %v", err)
 			}
@@ -164,7 +166,8 @@ func (s *Synchronizer) SyncInfo() hs.SyncInfo {
 
 // OnLocalTimeout is called when a local timeout happens.
 // timer is stopped in the execution of OnRemoteTimeout
-func (s *Synchronizer) OnLocalTimeout(viewLocal hs.View) error {
+func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
+	s := n.hotstuff.synchronizer
 	// ignore when an old timer triggers timeout locally
 	if viewLocal != s.View() {
 		s.logger.Debug().Msgf("OnLocalTimeout(): rejecting %d "+
@@ -189,7 +192,7 @@ func (s *Synchronizer) OnLocalTimeout(viewLocal hs.View) error {
 	}()
 
 	// On local timeout: start next timer immediately
-	s.StartTimeoutTimer()
+	n.HSstartTimeoutTimer()
 	view := s.View()
 
 	// XJ: data race?
@@ -197,13 +200,13 @@ func (s *Synchronizer) OnLocalTimeout(viewLocal hs.View) error {
 	lastTO := s.lastTimeout
 	if lastTO != nil && lastTO.View == view {
 		// (Done) TODO XI: Broadcast TimoutMSG to all peers
-		transpTimeout, err := s.node.conf.MessageRegistry.MarshalMessage(lastTO)
+		transpTimeout, err := n.conf.MessageRegistry.MarshalMessage(lastTO)
 		s.mut.Unlock()
 		if err != nil {
 			return err
 		}
 		go func() {
-			err := s.node.Broadcast(transpTimeout)
+			err := n.Broadcast(transpTimeout)
 			if err != nil {
 				s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
 			}
@@ -221,13 +224,13 @@ func (s *Synchronizer) OnLocalTimeout(viewLocal hs.View) error {
 		return xerrors.Errorf("Failed to sign view: %v", err)
 	}
 	timeoutMsg := hs.TimeoutMsg{
-		ID:            s.configuration.ID,
+		ID:            n.hotstuff.conf.ID,
 		View:          view,
 		SyncInfo:      s.SyncInfo(),
 		ViewSignature: sig,
 	}
 
-	if s.configuration.UseTwoChain {
+	if n.hotstuff.conf.UseTwoChain {
 		// generate a second signature that will become part of the aggregateQC
 		sig, err := s.crypto.Sign(timeoutMsg.ToBytes())
 		if err != nil {
@@ -243,24 +246,25 @@ func (s *Synchronizer) OnLocalTimeout(viewLocal hs.View) error {
 	s.mut.Unlock()
 
 	// stop voting for current view
-	s.node.hotstuff.StopVoting(view)
+	n.hotstuff.StopVoting(view)
 
 	// TODO XI: Broadcast TimoutMSG to all peers
-	transpTimeout, err := s.node.conf.MessageRegistry.MarshalMessage(&timeoutMsg)
+	transpTimeout, err := n.conf.MessageRegistry.MarshalMessage(&timeoutMsg)
 	if err != nil {
 		return err
 	}
 	go func() {
-		err := s.node.Broadcast(transpTimeout)
+		err := n.Broadcast(transpTimeout)
 		if err != nil {
 			s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
 		}
 	}()
-	return s.OnRemoteTimeout(timeoutMsg)
+	return n.HSOnRemoteTimeout(timeoutMsg)
 }
 
 // OnRemoteTimeout handles an incoming timeout from a remote replica.
-func (s *Synchronizer) OnRemoteTimeout(timeout hs.TimeoutMsg) error {
+func (n *node) HSOnRemoteTimeout(timeout hs.TimeoutMsg) error {
+	s := n.hotstuff.synchronizer
 	currView := s.View()
 
 	defer func() {
@@ -291,8 +295,7 @@ func (s *Synchronizer) OnRemoteTimeout(timeout hs.TimeoutMsg) error {
 		B. timeout from others with (not older) TC or QC: same but update TC & QC
 		C. timeout from others with older TC or QC: ignore
 	*/
-
-	err := s.AdvanceView(timeout.SyncInfo)
+	err := n.HSAdvanceView(timeout.SyncInfo)
 	if err != nil {
 		return err
 	}
@@ -309,7 +312,7 @@ func (s *Synchronizer) OnRemoteTimeout(timeout hs.TimeoutMsg) error {
 		timeouts[timeout.ID] = timeout
 	}
 
-	if len(timeouts) < s.configuration.Quorum {
+	if len(timeouts) < n.hotstuff.conf.Quorum {
 		// XJ: data race?
 		s.mut.Unlock()
 		return nil
@@ -331,7 +334,7 @@ func (s *Synchronizer) OnRemoteTimeout(timeout hs.TimeoutMsg) error {
 
 	si := s.SyncInfo().WithTC(tc)
 
-	if s.configuration.UseTwoChain {
+	if n.hotstuff.conf.UseTwoChain {
 		aggQC, err := s.crypto.CreateAggregateQC(currView, timeoutList)
 		if err != nil {
 			s.logger.Debug().Msgf("Failed to create aggregateQC: %v", err)
@@ -346,17 +349,18 @@ func (s *Synchronizer) OnRemoteTimeout(timeout hs.TimeoutMsg) error {
 	s.mut.Unlock()
 
 	// to update TC only when a new TC can be formed
-	return s.AdvanceView(si)
+	return n.HSAdvanceView(si)
 }
 
 // OnNewView handles an incoming consensus.NewViewMsg
-func (s *Synchronizer) OnNewView(newView hs.NewViewMsg) error {
-	return s.AdvanceView(newView.SyncInfo)
+func (n *node) HSOnNewView(newView hs.NewViewMsg) error {
+	return n.HSAdvanceView(newView.SyncInfo)
 }
 
 // AdvanceView attempts to advance to the next view using the given QC.
 // qc must be either a regular quorum certificate, or a timeout certificate.
-func (s *Synchronizer) AdvanceView(syncInfo hs.SyncInfo) error {
+func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
+	s := n.hotstuff.synchronizer
 	// v: dummy buffer for the view number of syncInfo
 	v := hs.View(0)
 	timeout := false
@@ -379,7 +383,7 @@ func (s *Synchronizer) AdvanceView(syncInfo hs.SyncInfo) error {
 	)
 
 	// check for an AggQC or QC
-	if aggQC, haveQC = syncInfo.AggQC(); haveQC && s.configuration.UseTwoChain {
+	if aggQC, haveQC = syncInfo.AggQC(); haveQC && n.hotstuff.conf.UseTwoChain {
 		highQC, ok := s.crypto.VerifyAggregateQC(aggQC)
 		if !ok {
 			s.logger.Info().Msgf("Aggregated Quorum Certificate could not be verified")
@@ -428,7 +432,7 @@ func (s *Synchronizer) AdvanceView(syncInfo hs.SyncInfo) error {
 	s.lastTimeout = nil
 	s.mut.Unlock()
 
-	s.StartTimeoutTimer()
+	n.HSstartTimeoutTimer()
 
 	s.logger.Debug().Msgf("advanced to view %d", newView)
 
@@ -437,19 +441,19 @@ func (s *Synchronizer) AdvanceView(syncInfo hs.SyncInfo) error {
 	// ViewChangeEvent is used to calculate metric: numView++; numTimeout ++ if timeout
 
 	leader := s.leaderRotation.GetLeader(newView)
-	if leader == s.configuration.ID {
+	if leader == n.hotstuff.conf.ID {
 		go func() {
 			// XJ: set a 2 seconds interval before actually propose a msg
-			time.Sleep(2 * time.Second)
-			err := s.node.Propose(syncInfo)
+			time.Sleep(n.hotstuff.conf.NetworkDelay)
+			err := n.Propose(syncInfo)
 			if err != nil {
 				s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
 			}
 		}()
 		return nil
 	} else {
-		syncMsg := hs.NewViewMsg{ID: s.configuration.ID, SyncInfo: syncInfo}
-		transpSync, err := s.node.conf.MessageRegistry.MarshalMessage(&syncMsg)
+		syncMsg := hs.NewViewMsg{ID: n.hotstuff.conf.ID, SyncInfo: syncInfo}
+		transpSync, err := n.conf.MessageRegistry.MarshalMessage(&syncMsg)
 		if err != nil {
 			return err
 		}
@@ -459,12 +463,12 @@ func (s *Synchronizer) AdvanceView(syncInfo hs.SyncInfo) error {
 			},
 			Msg: &transpSync,
 		}
-		transpPriv, err := s.node.conf.MessageRegistry.MarshalMessage(&privMsg)
+		transpPriv, err := n.conf.MessageRegistry.MarshalMessage(&privMsg)
 		if err != nil {
 			return err
 		}
 		go func() {
-			err := s.node.Broadcast(transpPriv)
+			err := n.Broadcast(transpPriv)
 			if err != nil {
 				s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
 			}
@@ -505,7 +509,8 @@ func (s *Synchronizer) updateHighTC(tc hs.TimeoutCert) {
 	}
 }
 
-var _ modules.Synchronizer = (*Synchronizer)(nil)
+// NOTE: what is this?
+// var _ modules.Synchronizer = (*Synchronizer)(nil)
 
 // ViewChangeEvent is sent on the eventloop whenever a view change occurs.
 type ViewChangeEvent struct {

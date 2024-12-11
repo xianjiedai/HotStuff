@@ -637,6 +637,50 @@ func GetEmpty(t *testing.T, msg *transport.Message) types.EmptyMessage {
 	return emptyMessage
 }
 
+func GetHSNewView(t *testing.T, msg *transport.Message) hs.NewViewMsg {
+	require.Equal(t, "newviewmsg", msg.Type)
+
+	var newView hs.NewViewMsg
+
+	err := json.Unmarshal(msg.Payload, &newView)
+	require.NoError(t, err)
+
+	return newView
+}
+
+func GetHSTimeout(t *testing.T, msg *transport.Message) hs.TimeoutMsg {
+	require.Equal(t, "timeout", msg.Type)
+
+	var timeout hs.TimeoutMsg
+
+	err := json.Unmarshal(msg.Payload, &timeout)
+	require.NoError(t, err)
+
+	return timeout
+}
+
+func GetHSVote(t *testing.T, msg *transport.Message) hs.VoteMsg {
+	require.Equal(t, "vote", msg.Type)
+
+	var vote hs.VoteMsg
+
+	err := json.Unmarshal(msg.Payload, &vote)
+	require.NoError(t, err)
+
+	return vote
+}
+
+func GetHSPropose(t *testing.T, msg *transport.Message) hs.ProposeMsg {
+	require.Equal(t, "propose", msg.Type)
+
+	var propose hs.ProposeMsg
+
+	err := json.Unmarshal(msg.Payload, &propose)
+	require.NoError(t, err)
+
+	return propose
+}
+
 // GetDataRequest returns the DataRequest associated to the transport.Message.
 func GetDataRequest(t *testing.T, msg *transport.Message) types.DataRequestMessage {
 	require.Equal(t, "datarequest", msg.Type)

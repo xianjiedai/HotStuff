@@ -17,13 +17,12 @@ func (n *node) CreateQC(block *hs.Block, signatures []hs.PartialCert) (cert hs.Q
 
 // SignMsg: generate signature for any msg
 func (n *node) SignMsg(message []byte) (signature hs.QuorumSignature, err error) {
-	//print(n.hotstuff.crypto)
 	return n.hotstuff.crypto.Sign(message)
 }
 
 // TestAdvanceView: call synchronizer.AdvanceView
 func (n *node) TestAdvanceView(syncInfo hs.SyncInfo) error {
-	return n.hotstuff.synchronizer.AdvanceView(syncInfo)
+	return n.HSAdvanceView(syncInfo)
 }
 
 func (n *node) GetSyncView() hs.View {
@@ -55,7 +54,11 @@ func (n *node) InsertBlock(block *hs.Block) {
 }
 
 func (n *node) StartSyncTimer() {
-	n.hotstuff.synchronizer.StartTimeoutTimer()
+	// always nil
+	err := n.SyncronizerStart()
+	if err != nil {
+		return
+	}
 }
 
 func (n *node) GetHTStopVote() hs.View {

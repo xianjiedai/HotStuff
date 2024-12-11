@@ -2,9 +2,10 @@ package impl
 
 import (
 	"fmt"
-	"go.dedis.ch/cs438/peer/hotstuff/crypto/ecdsa"
 	"strconv"
 	"sync"
+
+	"go.dedis.ch/cs438/peer/hotstuff/crypto/ecdsa"
 
 	"github.com/rs/zerolog"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
@@ -23,7 +24,7 @@ type Hotstuff struct {
 
 	crypto         modules.Crypto
 	leaderRotation modules.LeaderRotation
-	synchronizer   modules.Synchronizer
+	synchronizer   *Synchronizer
 
 	sync.Mutex
 	waitingCommands map[hs.Command]struct{}
@@ -50,7 +51,11 @@ func (n *node) TryPropose(cert hs.SyncInfo) error {
 	return nil
 }
 
-func (n *node) Get(hash hs.Hash) (*hs.Block, bool) {
+func (n *node) LocalGet(hash hs.Hash) (*hs.Block, bool) {
+	return n.hotstuff.blockChain.LocalGet(hash)
+}
+
+func (n *node) GetBlock(hash hs.Hash) (*hs.Block, bool) {
 	return n.hotstuff.blockChain.Get(hash)
 }
 
@@ -65,9 +70,9 @@ func hotstuffNew(node *node) *Hotstuff {
 	cryptoIns := crypto.New(ecdsa.New(node.conf.HotstuffConfiguration, node.log))
 	leader := &RRLeader{n: node.conf.HotstuffConfiguration.N}
 	chainedHS := NewChainedHS(!node.conf.HotstuffConfiguration.UseTwoChain)
-	blockChain := hs.NewHSStore()
+	blockChain := hs.NewHSStore(node.conf.HotstuffConfiguration)
+	synchronizer := NewSync(node.conf.HotstuffConfiguration.ViewTimeout, &node.log)
 	blockChain.Store(hs.GetGenesis())
-	synchronizer := NewSync(node.conf.HotstuffConfiguration.ViewTimeout, node)
 
 	cryptoIns.Init(blockChain, node.conf.HotstuffConfiguration)
 
@@ -85,18 +90,20 @@ func hotstuffNew(node *node) *Hotstuff {
 
 func (hs *Hotstuff) hotstuffInit() {
 	hs.chainedHS.Init(hs.log, hs.blockChain, hs.synchronizer)
-	hs.synchronizer.Init(hs.blockChain, hs.leaderRotation, hs.crypto)
+	hs.synchronizer.Init(hs.blockChain, hs.leaderRotation, hs.crypto, &hs.log)
 }
 
 func (hs *Hotstuff) getNextCommand() (hs.Command, bool) {
 	hs.Lock()
 	defer hs.Unlock()
 
-	for cmd := range hs.waitingCommands {
-		delete(hs.waitingCommands, cmd)
-		return cmd, true
-	}
-	return "", false
+	/*
+		for cmd := range hs.waitingCommands {
+			delete(hs.waitingCommands, cmd)
+			return cmd, true
+		}*/
+
+	return "CMD_MSG", true
 }
 
 func (hot *Hotstuff) CommittedBlock() *hs.Block {
@@ -219,7 +226,7 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 	if b := hot.chainedHS.CommitRule(block); b != nil {
 		hot.commit(b)
 	}
-	err := hot.synchronizer.AdvanceView(hs.NewSyncInfo().WithQC(block.QuorumCert()))
+	err := n.HSAdvanceView(hs.NewSyncInfo().WithQC(block.QuorumCert()))
 	if err != nil {
 		return err
 	}
@@ -309,7 +316,8 @@ func (hot *Hotstuff) ChainLength() int {
 
 // ------------------------------- VOTER -----------------------------------------------------
 // OnVote handles an incoming vote.
-func (hot *Hotstuff) OnVote(vote hs.VoteMsg) error {
+func (n *node) HSOnVote(vote hs.VoteMsg) error {
+	hot := n.hotstuff
 	cert := vote.PartialCert
 	hot.log.Debug().Msgf("OnVote(%d): %.8s", vote.ID, cert.BlockHash())
 
@@ -330,10 +338,11 @@ func (hot *Hotstuff) OnVote(vote hs.VoteMsg) error {
 		return nil
 	}
 
-	return hot.verifyCert(cert, block)
+	return n.HSverifyCert(cert, block)
 }
 
-func (hot *Hotstuff) verifyCert(cert hs.PartialCert, block *hs.Block) error {
+func (n *node) HSverifyCert(cert hs.PartialCert, block *hs.Block) error {
+	hot := n.hotstuff
 	if !hot.crypto.VerifyPartialCert(cert) {
 		hot.log.Info().Msg("OnVote: Vote could not be verified!")
 		return xerrors.Errorf("OnVote: Vote could not be verified!")
@@ -346,7 +355,7 @@ func (hot *Hotstuff) verifyCert(cert hs.PartialCert, block *hs.Block) error {
 	defer func() {
 		// delete any pending QCs with lower height than bLeaf
 		for k := range hot.verifiedVotes {
-			if block, ok := hot.blockChain.Get(k); ok {
+			if block, ok := hot.blockChain.LocalGet(k); ok {
 				if block.View() <= hot.synchronizer.HighQC().View() {
 					delete(hot.verifiedVotes, k)
 				}
@@ -371,7 +380,7 @@ func (hot *Hotstuff) verifyCert(cert hs.PartialCert, block *hs.Block) error {
 	}
 	delete(hot.verifiedVotes, cert.BlockHash())
 
-	return hot.synchronizer.OnNewView(hs.NewViewMsg{ID: hot.conf.ID, SyncInfo: hs.NewSyncInfo().WithQC(qc)})
+	return n.HSOnNewView(hs.NewViewMsg{ID: hot.conf.ID, SyncInfo: hs.NewSyncInfo().WithQC(qc)})
 }
 
 // ------------------------------- VOTER -----------------------------------------------------
@@ -386,7 +395,7 @@ type Rules interface {
 	// ChainLength returns the number of blocks that need to be chained together in order to commit.
 	ChainLength() int
 	// initialize with other modules
-	Init(log zerolog.Logger, blkChain hs.BlockChain, synchronizer modules.Synchronizer)
+	Init(log zerolog.Logger, blkChain hs.BlockChain, synchronizer *Synchronizer)
 }
 
 // ProposeRuler is an optional interface that adds a ProposeRule method.
@@ -398,7 +407,7 @@ type ProposeRuler interface {
 
 type ChainedHotStuff struct {
 	blockChain      hs.BlockChain
-	synchronizer    modules.Synchronizer
+	synchronizer    *Synchronizer
 	log             zerolog.Logger
 	useThreeChained bool
 
@@ -415,7 +424,7 @@ func NewChainedHS(useThreeChained bool) Rules {
 	}
 }
 
-func (ch *ChainedHotStuff) Init(log zerolog.Logger, blkChain hs.BlockChain, synchronizer modules.Synchronizer) {
+func (ch *ChainedHotStuff) Init(log zerolog.Logger, blkChain hs.BlockChain, synchronizer *Synchronizer) {
 	ch.log = log
 	ch.blockChain = blkChain
 	ch.synchronizer = synchronizer
@@ -529,5 +538,5 @@ type RRLeader struct {
 }
 
 func (l *RRLeader) GetLeader(view hs.View) hs.ID {
-	return hs.ID(view % hs.View(l.n))
+	return hs.ID((view - 1) % hs.View(l.n))
 }
