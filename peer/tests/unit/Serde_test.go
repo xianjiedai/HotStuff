@@ -32,7 +32,7 @@ func Test_Serde_ProposeMsg(t *testing.T) {
 	serialized, err := json.Marshal(serdeProposeMsg)
 	require.NoError(t, err)
 	var serdeProposeMsgRecover hs.SerdeProposeMsg
-	json.Unmarshal(serialized, serdeProposeMsgRecover)
+	json.Unmarshal(serialized, &serdeProposeMsgRecover)
 
 	// to deserialized msg
 	deserdeProposeMsg, err := serde.DeserializeProposeMsg(serdeProposeMsgRecover)
