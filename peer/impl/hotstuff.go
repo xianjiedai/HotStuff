@@ -66,6 +66,7 @@ func hotstuffNew(node *node) *Hotstuff {
 	leader := &RRLeader{n: node.conf.HotstuffConfiguration.N}
 	chainedHS := NewChainedHS(!node.conf.HotstuffConfiguration.UseTwoChain)
 	blockChain := hs.NewHSStore()
+	blockChain.Store(hs.GetGenesis())
 	synchronizer := NewSync(node.conf.HotstuffConfiguration.ViewTimeout, node)
 
 	cryptoIns.Init(blockChain, node.conf.HotstuffConfiguration)
@@ -111,6 +112,13 @@ func (hot *Hotstuff) StopVoting(view hs.View) {
 		hot.lastVote = view
 	}
 	hot.Unlock()
+}
+
+// getStopVoting ensures that no voting happens in a view earlier than `view`.
+func (hot *Hotstuff) getStopVoting() hs.View {
+	hot.Lock()
+	defer hot.Unlock()
+	return hot.lastVote
 }
 
 // Propose creates a new proposal.

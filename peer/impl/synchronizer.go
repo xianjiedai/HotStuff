@@ -59,11 +59,11 @@ func (s *Synchronizer) InitModule() {
 // New creates a new Synchronizer.
 func NewSync(viewDuration time.Duration, n *node) modules.Synchronizer {
 	return &Synchronizer{
-		node:        n,
-		currentView: 1,
-
-		duration: viewDuration,
-		timer:    oneShotTimer{time.AfterFunc(0, func() {})}, // dummy timer that will be replaced after start() is called
+		node:          n,
+		currentView:   1,
+		configuration: n.conf.HotstuffConfiguration,
+		duration:      viewDuration,
+		timer:         oneShotTimer{time.AfterFunc(0, func() {})}, // dummy timer that will be replaced after start() is called
 
 		timeouts: make(map[hs.View]map[hs.ID]hs.TimeoutMsg),
 	}
@@ -90,7 +90,7 @@ func (t oneShotTimer) Stop() bool {
 	return t.timerDoNotUse.Stop()
 }
 
-func (s *Synchronizer) startTimeoutTimer() {
+func (s *Synchronizer) StartTimeoutTimer() {
 	// Store the view in a local variable to avoid calling s.View() in the closure below,
 	// thus avoiding a data race.
 	view := s.View()
@@ -113,7 +113,7 @@ func (s *Synchronizer) stopTimeoutTimer() {
 
 // Start starts the synchronizer with the given context.
 func (s *Synchronizer) Start(ctx context.Context) error {
-	s.startTimeoutTimer()
+	s.StartTimeoutTimer()
 
 	go func() {
 		<-ctx.Done()
@@ -189,7 +189,7 @@ func (s *Synchronizer) OnLocalTimeout(viewLocal hs.View) error {
 	}()
 
 	// On local timeout: start next timer immediately
-	s.startTimeoutTimer()
+	s.StartTimeoutTimer()
 	view := s.View()
 
 	// XJ: data race?
@@ -211,7 +211,6 @@ func (s *Synchronizer) OnLocalTimeout(viewLocal hs.View) error {
 		return nil
 	} else {
 		s.mut.Unlock()
-
 	}
 
 	s.logger.Debug().Msgf("OnLocalTimeout: %v", view)
@@ -276,6 +275,8 @@ func (s *Synchronizer) OnRemoteTimeout(timeout hs.TimeoutMsg) error {
 		s.mut.Unlock()
 	}()
 
+	//s.logger.Debug().Msgf("node ", s.configuration.ID, ": receiving remote timeout from node", timeout.ID)
+
 	verifier := s.crypto
 	if !verifier.Verify(timeout.ViewSignature, timeout.View.ToBytes()) {
 		return xerrors.Errorf("Signature verification failed")
@@ -290,6 +291,7 @@ func (s *Synchronizer) OnRemoteTimeout(timeout hs.TimeoutMsg) error {
 		B. timeout from others with (not older) TC or QC: same but update TC & QC
 		C. timeout from others with older TC or QC: ignore
 	*/
+
 	err := s.AdvanceView(timeout.SyncInfo)
 	if err != nil {
 		return err
@@ -426,7 +428,7 @@ func (s *Synchronizer) AdvanceView(syncInfo hs.SyncInfo) error {
 	s.lastTimeout = nil
 	s.mut.Unlock()
 
-	s.startTimeoutTimer()
+	s.StartTimeoutTimer()
 
 	s.logger.Debug().Msgf("advanced to view %d", newView)
 

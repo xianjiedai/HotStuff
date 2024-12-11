@@ -36,4 +36,7 @@ type Synchronizer interface {
 
 	// initialize with other modules
 	Init(blkChain hs.BlockChain, leaderRotation LeaderRotation, crp Crypto)
+	// for test only
+	StartTimeoutTimer()
+	GetSyncTimeoutMap(v hs.View, id hs.ID) (hs.TimeoutMsg, bool)
 }
