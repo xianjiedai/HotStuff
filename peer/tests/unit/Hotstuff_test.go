@@ -46,6 +46,40 @@ func Test_Hotstuff_LeaderSendProposeMsg(t *testing.T) {
 	require.Equal(t, nil, propose.AggregateQC)
 }
 
+
+func Test_2Hotstuff_LeaderSendProposeMsg(t *testing.T) {
+	transp := channel.NewTransport()
+
+	hotstuffConf := z.NewHotstuffTemplate(t, 2)
+	leader := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 0, hotstuffConf, z.WithAutostart(false), z.WithHotstuffUseTwoChain(true))
+
+	follower, err := transp.CreateSocket("127.0.0.1:0")
+	require.NoError(t, err)
+
+	leader.AddPeer(follower.GetAddress())
+
+	leader.Start()
+	defer leader.Stop()
+
+	time.Sleep(time.Second)
+
+	n1Outs := leader.GetOuts()
+
+	time.Sleep(time.Second)
+
+	// TODO: fix marshalling of Block
+	require.Equal(t, 1, len(n1Outs))
+	rumor := z.GetRumor(t, n1Outs[0].Msg)
+	require.Equal(t, 1, len(rumor.Rumors))
+	propose := z.GetHSPropose(t, rumor.Rumors[0].Msg)
+	require.Equal(t, hs.ID(0), propose.ID)
+	require.Equal(t, hs.View(1), propose.Block.View())
+	require.Equal(t, hs.GetGenesis().Hash(), propose.Block.Parent())
+	require.Equal(t, hs.ID(0), propose.Block.Proposer())
+	require.NotEqual(t, nil, propose.Block.QuorumCert())
+	require.NotEqual(t, nil, propose.AggregateQC)
+}
+
 func Test_Hotstuff_NonLeaderDoesntSendProposeMsg(t *testing.T) {
 	transp := channel.NewTransport()
 

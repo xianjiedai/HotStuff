@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"time"
 
 	"go.dedis.ch/cs438/peer/hotstuff/crypto/ecdsa"
 
@@ -27,6 +28,7 @@ type Hotstuff struct {
 	synchronizer   *Synchronizer
 
 	sync.Mutex
+	startedCommands int
 	waitingCommands map[hs.Command]struct{}
 	lastVote        hs.View
 
@@ -64,6 +66,22 @@ func (n *node) Extends(block, target *hs.Block) bool {
 	return n.hotstuff.blockChain.Extends(block, target)
 }
 
+
+func (n *node) GetBlockChain() map[hs.Hash]*hs.Block {
+	return n.hotstuff.blockChain.GetBlockChain()
+}
+
+
+
+func (n *node) GetCommittedBlocks() []hs.Block {
+	return n.hotstuff.blockChain.GetCommittedBlocks()
+}
+
+
+func (n *node) GetMeanLatency() time.Duration {
+	return n.hotstuff.blockChain.GetMeanLatency()
+}
+
 // ------------------------ PUBLIC INTERFACE -------------------------------------------
 
 func hotstuffNew(node *node) *Hotstuff {
@@ -96,6 +114,11 @@ func (hs *Hotstuff) hotstuffInit() {
 func (hs *Hotstuff) getNextCommand() (hs.Command, bool) {
 	hs.Lock()
 	defer hs.Unlock()
+	if hs.conf.MaxMessages != 0 && hs.startedCommands >= hs.conf.MaxMessages {
+		return "", false
+	}
+
+	hs.startedCommands++;
 
 	/*
 		for cmd := range hs.waitingCommands {
@@ -446,7 +469,7 @@ func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
 
 	// Note that we do not call UpdateHighQC here.
 	// This is done through AdvanceView, which the Consensus implementation will call.
-	ch.log.Debug().Msgf("PRE_COMMIT: ", block1)
+	ch.log.Debug().Msgf("PRE_COMMIT: %v", block1)
 
 	block2, ok := ch.qcRef(block1.QuorumCert())
 	if !ok {
@@ -455,7 +478,7 @@ func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
 
 	if ch.useThreeChained {
 		if block2.View() > ch.bLock.View() {
-			ch.log.Debug().Msgf("COMMIT: ", block2)
+			ch.log.Debug().Msgf("COMMIT: %v", block2)
 			ch.bLock = block2
 		}
 
@@ -465,13 +488,13 @@ func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
 		}
 
 		if block1.Parent() == block2.Hash() && block2.Parent() == block3.Hash() {
-			ch.log.Debug().Msgf("DECIDE: ", block3)
+			ch.log.Debug().Msgf("DECIDE: %v", block3)
 			return block3
 		}
 	} else {
 		if block.Parent() == block1.Hash() && block.View() == block1.View()+1 &&
 			block1.Parent() == block2.Hash() && block1.View() == block2.View()+1 {
-			ch.log.Debug().Msgf("COMMIT: ", block2)
+			ch.log.Debug().Msgf("COMMIT: %v", block2)
 			return block2
 		}
 	}

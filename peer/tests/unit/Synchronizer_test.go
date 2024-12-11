@@ -1,13 +1,14 @@
 package unit
 
 import (
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/stretchr/testify/require"
 	z "go.dedis.ch/cs438/internal/testing"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
 	"go.dedis.ch/cs438/transport/channel"
-	"strings"
-	"testing"
-	"time"
 )
 
 /*
@@ -217,7 +218,7 @@ func Test_HT_AdvanceTC(t *testing.T) {
 	node1.AddPeer(node3.GetAddr())
 
 	// create TC for a quorum of timeout smg
-	fakeViewNum := 8
+	fakeViewNum := 9
 
 	timeoutList := make([]hs.TimeoutMsg, 0, nrNodes-int((nrNodes-1)/3))
 	for i := 0; i < nrNodes-int((nrNodes-1)/3); i++ {
@@ -292,7 +293,7 @@ func Test_HT_Advance_QC(t *testing.T) {
 	)
 	node1.Peer.InsertBlock(bl)
 	for i := 0; i < nrNodes-int((nrNodes-1)/3); i++ {
-		pc, _ := nodes[i].Peer.CreatePartialCert(bl)
+		pc, err := nodes[i].Peer.CreatePartialCert(bl)
 		require.NoError(t, err)
 		votes = append(votes, pc)
 	}
@@ -319,6 +320,8 @@ func Test_HT_Advance_QC(t *testing.T) {
 	//but there must be "propose" wrapped in the outgoing pkg.Msg.Payload since the next leader is node1 itself
 	n1Outs := node1.GetOuts()
 	require.LessOrEqual(t, 1, len(n1Outs))
-	j, _ := n1Outs[0].Msg.Payload.MarshalJSON()
-	require.Equal(t, true, strings.Contains(string(j), "propose"))
+	rumor := z.GetRumor(t, n1Outs[0].Msg)
+	proposeMsg := z.GetHSPropose(t, rumor.Rumors[0].Msg)
+	require.Equal(t, hs.ID(1), proposeMsg.ID)
+	require.Equal(t, hs.ID(currView), node1.Peer.GetNextLeader(currView+1))
 }

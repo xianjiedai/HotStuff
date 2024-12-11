@@ -445,7 +445,7 @@ func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 		go func() {
 			// XJ: set a 2 seconds interval before actually propose a msg
 			time.Sleep(n.hotstuff.conf.NetworkDelay)
-			err := n.Propose(syncInfo)
+			err := n.Propose(s.SyncInfo())
 			if err != nil {
 				s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
 			}
