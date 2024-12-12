@@ -67,17 +67,13 @@ func (n *node) Extends(block, target *hs.Block) bool {
 	return n.hotstuff.blockChain.Extends(block, target)
 }
 
-
 func (n *node) GetBlockChain() map[hs.Hash]*hs.Block {
 	return n.hotstuff.blockChain.GetBlockChain()
 }
 
-
-
 func (n *node) GetCommittedBlocks() []hs.Block {
 	return n.hotstuff.blockChain.GetCommittedBlocks()
 }
-
 
 func (n *node) GetMeanLatency() time.Duration {
 	return n.hotstuff.blockChain.GetMeanLatency()
@@ -104,6 +100,9 @@ func hotstuffNew(node *node) *Hotstuff {
 		chainedHS:       chainedHS,
 		blockChain:      blockChain,
 		synchronizer:    synchronizer,
+		verifiedVotes:   make(map[hs.Hash][]hs.PartialCert),
+		bExec:           hs.GetGenesis(),
+		lastVote:        0,
 	}
 }
 
@@ -121,7 +120,7 @@ func (hs *Hotstuff) getNextCommand() (hs.Command, bool) {
 		return "", false
 	}
 
-	hs.startedCommands++;
+	hs.startedCommands++
 
 	/*
 		for cmd := range hs.waitingCommands {
@@ -158,7 +157,7 @@ func (hot *Hotstuff) getStopVoting() hs.View {
 func (n *node) Propose(cert hs.SyncInfo) error {
 
 	hot := n.hotstuff
-	hot.log.Debug().Msg("Propose")
+	hot.log.Debug().Msgf("Propose() is called by: %v", n.conf.HotstuffConfiguration.ID)
 
 	qc, ok := cert.QC()
 	if ok {
@@ -213,7 +212,7 @@ func (n *node) Propose(cert hs.SyncInfo) error {
 
 func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 	hot := n.hotstuff
-	hot.log.Debug().Msgf("OnPropose: %v", proposal.Block)
+	hot.log.Debug().Msgf("OnPropose is called in node %v: %v", n.conf.HotstuffConfiguration.ID, proposal.Block)
 
 	block := proposal.Block
 
@@ -292,6 +291,7 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 	if err != nil {
 		return err
 	}
+
 	privMsg := types.PrivateMessage{
 		Recipients: map[string]struct{}{strconv.FormatUint(uint64(leaderID), 10): {}},
 		Msg:        &voteTransport,
@@ -322,12 +322,15 @@ func (hot *Hotstuff) commitInner(block *hs.Block) error {
 	if hot.bExec.View() >= block.View() {
 		return nil
 	}
+
 	if parent, ok := hot.blockChain.Get(block.Parent()); ok {
 		err := hot.commitInner(parent)
 		if err != nil {
 			return err
 		}
+
 	} else {
+
 		return fmt.Errorf("failed to locate block: %s", block.Parent())
 	}
 	hot.log.Debug().Msgf("EXEC: %v", block)
@@ -376,6 +379,7 @@ func (n *node) HSOnVote(vote hs.VoteMsg) error {
 }
 
 func (n *node) HSverifyCert(cert hs.PartialCert, block *hs.Block) error {
+
 	hot := n.hotstuff
 	if !hot.crypto.VerifyPartialCert(cert) {
 		hot.log.Info().Msg("OnVote: Vote could not be verified!")
@@ -400,9 +404,13 @@ func (n *node) HSverifyCert(cert hs.PartialCert, block *hs.Block) error {
 	}()
 
 	votes := hot.verifiedVotes[cert.BlockHash()]
+	//if !ok {
+	//	votes = make([]hs.PartialCert, 0)
+	//	hot.verifiedVotes[cert.BlockHash()] = votes
+	//}
+
 	votes = append(votes, cert)
 	hot.verifiedVotes[cert.BlockHash()] = votes
-
 	if len(votes) < hot.conf.Quorum {
 		return nil
 	}
@@ -412,6 +420,7 @@ func (n *node) HSverifyCert(cert hs.PartialCert, block *hs.Block) error {
 		hot.log.Info().Msgf("OnVote: could not create QC for block: %s", err.Error())
 		return err
 	}
+
 	delete(hot.verifiedVotes, cert.BlockHash())
 
 	return n.HSOnNewView(hs.NewViewMsg{ID: hot.conf.ID, SyncInfo: hs.NewSyncInfo().WithQC(qc)})

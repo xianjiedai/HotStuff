@@ -367,6 +367,7 @@ func (n *node) HSOnRemoteTimeout(timeout hs.TimeoutMsg) error {
 
 // OnNewView handles an incoming consensus.NewViewMsg
 func (n *node) HSOnNewView(newView hs.NewViewMsg) error {
+
 	return n.HSAdvanceView(newView.SyncInfo)
 }
 
@@ -460,7 +461,7 @@ func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 			time.Sleep(n.hotstuff.conf.NetworkDelay)
 			err := n.Propose(s.SyncInfo())
 			if err != nil {
-				s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
+				s.logger.Warn().Msgf("Error in node %v broadcasting Propose message: %v", n.conf.HotstuffConfiguration.ID, err)
 			}
 		}()
 		return nil
@@ -482,6 +483,7 @@ func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 		}
 		transpPriv, err := n.conf.MessageRegistry.MarshalMessage(&privMsg)
 		if err != nil {
+			s.logger.Error().Msgf("Error in broadcasting private NewViewMsg message: %v", err)
 			return err
 		}
 		go func() {
