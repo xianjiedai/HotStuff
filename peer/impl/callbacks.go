@@ -3,6 +3,7 @@ package impl
 import (
 	"math/rand"
 	"regexp"
+	"strconv"
 	"time"
 
 	hs "go.dedis.ch/cs438/peer/hotstuff"
@@ -113,6 +114,10 @@ func PrivateMessageCallback(n *node) func(msg types.Message, pkt transport.Packe
 
 		_, isRecipient := privateMsg.Recipients[n.conf.Socket.GetAddress()]
 
+		hsID := strconv.Itoa(int(n.conf.HotstuffConfiguration.ID))
+		_, isHSRecipient := privateMsg.Recipients[hsID]
+		isRecipient = isRecipient || isHSRecipient
+
 		if n.conf.HotstuffConfiguration.Replicas == nil {
 			_, isCorrectHSID := privateMsg.Recipients[string(n.conf.HotstuffConfiguration.ID)]
 			isRecipient = isRecipient || isCorrectHSID
@@ -148,6 +153,7 @@ func RumorsMessageCallback(n *node) func(msg types.Message, pkt transport.Packet
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
+		n.log.Info().Msgf("Rumor Callback")
 
 		rumorSource := pkt.Header.Source
 		forwardRumors := false
