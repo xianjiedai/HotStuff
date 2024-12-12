@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
 	"go.dedis.ch/cs438/peer/hotstuff/modules"
+	"go.dedis.ch/cs438/peer/hotstuff/serde"
 	"go.dedis.ch/cs438/types"
 	"golang.org/x/xerrors"
 )
@@ -199,8 +200,11 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 	s.mut.Lock()
 	lastTO := s.lastTimeout
 	if lastTO != nil && lastTO.View == view {
-		// (Done) TODO XI: Broadcast TimoutMSG to all peers
-		transpTimeout, err := n.conf.MessageRegistry.MarshalMessage(lastTO)
+		serdeToMsg, err := serde.SerializeTimeoutMsg(*lastTO)
+		if err != nil {
+			return err
+		}
+		transpTimeout, err := n.conf.MessageRegistry.MarshalMessage(&serdeToMsg)
 		s.mut.Unlock()
 		if err != nil {
 			return err
@@ -248,8 +252,11 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 	// stop voting for current view
 	n.hotstuff.StopVoting(view)
 
-	// TODO XI: Broadcast TimoutMSG to all peers
-	transpTimeout, err := n.conf.MessageRegistry.MarshalMessage(&timeoutMsg)
+	serdeToMsg, err := serde.SerializeTimeoutMsg(timeoutMsg)
+	if err != nil {
+		return err
+	}
+	transpTimeout, err := n.conf.MessageRegistry.MarshalMessage(&serdeToMsg)
 	if err != nil {
 		return err
 	}
@@ -453,7 +460,11 @@ func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 		return nil
 	} else {
 		syncMsg := hs.NewViewMsg{ID: n.hotstuff.conf.ID, SyncInfo: syncInfo}
-		transpSync, err := n.conf.MessageRegistry.MarshalMessage(&syncMsg)
+		serdeNewViewMsg, err := serde.SerializeNewViewMsg(syncMsg)
+		if err != nil {
+			return err
+		}
+		transpSync, err := n.conf.MessageRegistry.MarshalMessage(&serdeNewViewMsg)
 		if err != nil {
 			return err
 		}

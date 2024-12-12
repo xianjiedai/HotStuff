@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	z "go.dedis.ch/cs438/internal/testing"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
+	"go.dedis.ch/cs438/peer/hotstuff/serde"
 	"go.dedis.ch/cs438/transport"
 	"go.dedis.ch/cs438/transport/channel"
 	"go.dedis.ch/cs438/types"
@@ -42,8 +43,8 @@ func Test_Hotstuff_LeaderSendProposeMsg(t *testing.T) {
 	require.Equal(t, hs.View(1), propose.Block.View())
 	require.Equal(t, hs.GetGenesis().Hash(), propose.Block.Parent())
 	require.Equal(t, hs.ID(0), propose.Block.Proposer())
-	require.NotEqual(t, nil, propose.Block.QuorumCert())
-	require.Equal(t, nil, propose.AggregateQC)
+	require.NotNil(t, propose.Block.QuorumCert())
+	require.Nil(t, propose.AggregateQC)
 }
 
 
@@ -107,17 +108,27 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 	transp := channel.NewTransport()
 
 	hotstuffConf := z.NewHotstuffTemplate(t, 2)
-	follower := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAutostart(false))
+	follower := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf)
+	defer follower.Stop()
+	// We never start the leader because we create the messages ourselves
+	fakeLeader := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 0, hotstuffConf, z.WithAutostart(false))
+
 	leader, err := z.NewSenderSocket(transp, "127.0.0.1:0")
 	require.NoError(t, err)
+	defer leader.Close()
 
 	follower.AddPeer(leader.GetAddress())
 
+<<<<<<< Updated upstream
 	// We only start the follower and use the leader socket to send messages
 	follower.Start()
 	defer follower.Stop()
 
 	qc, err := follower.CreateQC(hs.GetGenesis(), []hs.PartialCert{})
+=======
+	
+	qc, err := fakeLeader.CreateQC(hs.GetGenesis(), []hs.PartialCert{})
+>>>>>>> Stashed changes
 	require.NoError(t, err)
 
 	proposeMsg := hs.ProposeMsg{
@@ -125,7 +136,9 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 		AggregateQC: nil,
 		Block:       hs.NewBlock(hs.GetGenesis().Hash(), qc, "TEST_CMD", hs.View(1), hs.ID(0)),
 	}
-	transpMsg, err := follower.GetRegistry().MarshalMessage(&proposeMsg)
+	serdePropose, err := serde.SerializeProposeMsg(proposeMsg)
+	require.NoError(t, err)
+	transpMsg, err := fakeLeader.GetRegistry().MarshalMessage(&serdePropose)
 	require.NoError(t, err)
 
 	header := transport.NewHeader(leader.GetAddress(), leader.GetAddress(), follower.GetAddr())
@@ -137,8 +150,13 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 
 	err = leader.Send(follower.GetAddr(), packet, 0)
 	require.NoError(t, err)
+<<<<<<< Updated upstream
 
 	time.Sleep(time.Second)
+=======
+	
+	time.Sleep(5 * time.Second)
+>>>>>>> Stashed changes
 
 	n1Outs := follower.GetOuts()
 
@@ -187,7 +205,9 @@ func Test_Hotstuff_FollowerIngoreProposalWithWrongSig(t *testing.T) {
 		AggregateQC: nil,
 		Block:       block,
 	}
-	transpMsg, err := follower.GetRegistry().MarshalMessage(&proposeMsg)
+	serdePropose, err := serde.SerializeProposeMsg(proposeMsg)
+	require.NoError(t, err)
+	transpMsg, err := follower.GetRegistry().MarshalMessage(&serdePropose)
 	require.NoError(t, err)
 
 	header := transport.NewHeader(leader.GetAddress(), leader.GetAddress(), follower.GetAddr())
@@ -234,7 +254,9 @@ func Test_Hotstuff_FollowerIngoreProposalWithWrongLeader(t *testing.T) {
 		AggregateQC: nil,
 		Block:       block,
 	}
-	transpMsg, err := follower.GetRegistry().MarshalMessage(&proposeMsg)
+	serdePropose, err := serde.SerializeProposeMsg(proposeMsg)
+	require.NoError(t, err)
+	transpMsg, err := follower.GetRegistry().MarshalMessage(&serdePropose)
 	require.NoError(t, err)
 
 	header := transport.NewHeader(leader.GetAddress(), leader.GetAddress(), follower.GetAddr())
@@ -282,7 +304,9 @@ func Test_Hotstuff_FollowerIngoreProposalWithWrongLeader2(t *testing.T) {
 		AggregateQC: nil,
 		Block:       block,
 	}
-	transpMsg, err := follower.GetRegistry().MarshalMessage(&proposeMsg)
+	serdePropose, err := serde.SerializeProposeMsg(proposeMsg)
+	require.NoError(t, err)
+	transpMsg, err := follower.GetRegistry().MarshalMessage(&serdePropose)
 	require.NoError(t, err)
 
 	header := transport.NewHeader(leader.GetAddress(), leader.GetAddress(), follower.GetAddr())
@@ -336,7 +360,9 @@ func Test_Hotstuff_LeaderAcceptVoteMsg(t *testing.T) {
 		Deferred:    false,
 	}
 
-	voteTransport, err := node0.GetRegistry().MarshalMessage(&voteMsg)
+	serdeVote, err := serde.SerializeVoteMsg(voteMsg)
+	require.NoError(t, err)
+	voteTransport, err := node0.GetRegistry().MarshalMessage(&serdeVote)
 	require.NoError(t, err)
 
 	privMsg := types.PrivateMessage{

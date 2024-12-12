@@ -23,7 +23,7 @@ import (
 )
 
 var (
-	defaultLevel = zerolog.NoLevel
+	defaultLevel = zerolog.TraceLevel //zerolog.NoLevel
 
 	logout = zerolog.ConsoleWriter{
 		Out:        os.Stdout,
@@ -99,10 +99,10 @@ func NewPeer(conf peer.Configuration) peer.Peer {
 	conf.MessageRegistry.RegisterMessageCallback(types.PaxosPromiseMessage{}, PaxosPromiseCallback(result))
 	conf.MessageRegistry.RegisterMessageCallback(types.PaxosAcceptMessage{}, PaxosAcceptCallback(result))
 	conf.MessageRegistry.RegisterMessageCallback(types.TLCMessage{}, TLCMessageCallback(result))
-	conf.MessageRegistry.RegisterMessageCallback(hs.ProposeMsg{}, HSProposeCallback(result))
-	conf.MessageRegistry.RegisterMessageCallback(hs.VoteMsg{}, HSVoteCallback(result))
-	conf.MessageRegistry.RegisterMessageCallback(hs.TimeoutMsg{}, HSTimeoutCallback(result))
-	conf.MessageRegistry.RegisterMessageCallback(hs.NewViewMsg{}, HSNewViewCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(hs.SerdeProposeMsg{}, HSProposeCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(hs.SerdeVoteMsg{}, HSVoteCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(hs.SerdeTimeoutMsg{}, HSTimeoutCallback(result))
+	conf.MessageRegistry.RegisterMessageCallback(hs.SerdeNewViewMsg{}, HSNewViewCallback(result))
 
 	//XJ: initial hotstuff
 	result.hotstuff = hotstuffNew(result)
