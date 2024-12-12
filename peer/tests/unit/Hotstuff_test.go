@@ -119,16 +119,8 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 
 	follower.AddPeer(leader.GetAddress())
 
-<<<<<<< Updated upstream
-	// We only start the follower and use the leader socket to send messages
-	follower.Start()
-	defer follower.Stop()
-
-	qc, err := follower.CreateQC(hs.GetGenesis(), []hs.PartialCert{})
-=======
 	
 	qc, err := fakeLeader.CreateQC(hs.GetGenesis(), []hs.PartialCert{})
->>>>>>> Stashed changes
 	require.NoError(t, err)
 
 	proposeMsg := hs.ProposeMsg{
@@ -150,13 +142,8 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 
 	err = leader.Send(follower.GetAddr(), packet, 0)
 	require.NoError(t, err)
-<<<<<<< Updated upstream
-
-	time.Sleep(time.Second)
-=======
 	
 	time.Sleep(5 * time.Second)
->>>>>>> Stashed changes
 
 	n1Outs := follower.GetOuts()
 
