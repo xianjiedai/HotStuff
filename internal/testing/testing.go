@@ -222,6 +222,7 @@ func NewHotstuffTemplate(t *testing.T, n int) []hs.Configuration {
 
 			NetworkDelay: 10 * time.Microsecond,
 			ViewTimeout:  5 * time.Second,
+			MaxMessages: 0,
 		})
 	}
 	return configs
@@ -367,6 +368,12 @@ func WithHotstuffNetworkDelay(NetworkDelay time.Duration) Option {
 func WithHotstuffViewTimeout(viewDuration time.Duration) Option {
 	return func(ct *configTemplate) {
 		ct.hotstuffConfiguration.ViewTimeout = viewDuration
+	}
+}
+
+func WithHotstuffMaxMessages(maxMessages int) Option {
+	return func(ct *configTemplate) {
+		ct.hotstuffConfiguration.MaxMessages = maxMessages
 	}
 }
 
@@ -636,7 +643,6 @@ func GetEmpty(t *testing.T, msg *transport.Message) types.EmptyMessage {
 
 	return emptyMessage
 }
-
 
 func GetHSNewView(t *testing.T, msg *transport.Message) hs.NewViewMsg {
 	require.Equal(t, "newviewmsg", msg.Type)

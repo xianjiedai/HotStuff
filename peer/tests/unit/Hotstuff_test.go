@@ -13,14 +13,12 @@ import (
 	"go.dedis.ch/cs438/types"
 )
 
-
 func Test_Hotstuff_LeaderSendProposeMsg(t *testing.T) {
 	transp := channel.NewTransport()
 
-	
 	hotstuffConf := z.NewHotstuffTemplate(t, 2)
 	leader := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 0, hotstuffConf, z.WithAutostart(false))
-	
+
 	follower, err := transp.CreateSocket("127.0.0.1:0")
 	require.NoError(t, err)
 
@@ -30,13 +28,12 @@ func Test_Hotstuff_LeaderSendProposeMsg(t *testing.T) {
 	defer leader.Stop()
 
 	time.Sleep(time.Second)
-	
+
 	n1Outs := leader.GetOuts()
 
-
 	time.Sleep(time.Second)
-	
-	// TODO: fix marshalling of Block 
+
+	// TODO: fix marshalling of Block
 	require.Equal(t, 1, len(n1Outs))
 	rumor := z.GetRumor(t, n1Outs[0].Msg)
 	require.Equal(t, 1, len(rumor.Rumors))
@@ -49,13 +46,46 @@ func Test_Hotstuff_LeaderSendProposeMsg(t *testing.T) {
 	require.Equal(t, nil, propose.AggregateQC)
 }
 
+
+func Test_2Hotstuff_LeaderSendProposeMsg(t *testing.T) {
+	transp := channel.NewTransport()
+
+	hotstuffConf := z.NewHotstuffTemplate(t, 2)
+	leader := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 0, hotstuffConf, z.WithAutostart(false), z.WithHotstuffUseTwoChain(true))
+
+	follower, err := transp.CreateSocket("127.0.0.1:0")
+	require.NoError(t, err)
+
+	leader.AddPeer(follower.GetAddress())
+
+	leader.Start()
+	defer leader.Stop()
+
+	time.Sleep(time.Second)
+
+	n1Outs := leader.GetOuts()
+
+	time.Sleep(time.Second)
+
+	// TODO: fix marshalling of Block
+	require.Equal(t, 1, len(n1Outs))
+	rumor := z.GetRumor(t, n1Outs[0].Msg)
+	require.Equal(t, 1, len(rumor.Rumors))
+	propose := z.GetHSPropose(t, rumor.Rumors[0].Msg)
+	require.Equal(t, hs.ID(0), propose.ID)
+	require.Equal(t, hs.View(1), propose.Block.View())
+	require.Equal(t, hs.GetGenesis().Hash(), propose.Block.Parent())
+	require.Equal(t, hs.ID(0), propose.Block.Proposer())
+	require.NotEqual(t, nil, propose.Block.QuorumCert())
+	require.NotEqual(t, nil, propose.AggregateQC)
+}
+
 func Test_Hotstuff_NonLeaderDoesntSendProposeMsg(t *testing.T) {
 	transp := channel.NewTransport()
 
-	
 	hotstuffConf := z.NewHotstuffTemplate(t, 2)
 	nonLeader := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAutostart(false))
-	
+
 	follower, err := transp.CreateSocket("127.0.0.1:0")
 	require.NoError(t, err)
 
@@ -65,7 +95,7 @@ func Test_Hotstuff_NonLeaderDoesntSendProposeMsg(t *testing.T) {
 	defer nonLeader.Stop()
 
 	time.Sleep(time.Second)
-	
+
 	n1Outs := nonLeader.GetOuts()
 
 	time.Sleep(time.Second)
@@ -73,17 +103,13 @@ func Test_Hotstuff_NonLeaderDoesntSendProposeMsg(t *testing.T) {
 	require.Equal(t, 0, len(n1Outs))
 }
 
-
-
 func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 	transp := channel.NewTransport()
 
-	
 	hotstuffConf := z.NewHotstuffTemplate(t, 2)
 	follower := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAutostart(false))
 	leader, err := z.NewSenderSocket(transp, "127.0.0.1:0")
 	require.NoError(t, err)
-
 
 	follower.AddPeer(leader.GetAddress())
 
@@ -91,28 +117,27 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 	follower.Start()
 	defer follower.Stop()
 
-	
 	qc, err := follower.CreateQC(hs.GetGenesis(), []hs.PartialCert{})
 	require.NoError(t, err)
-	
+
 	proposeMsg := hs.ProposeMsg{
-		ID: 0,
+		ID:          0,
 		AggregateQC: nil,
-		Block: hs.NewBlock(hs.GetGenesis().Hash(), qc, "TEST_CMD", hs.View(1), hs.ID(0)),
+		Block:       hs.NewBlock(hs.GetGenesis().Hash(), qc, "TEST_CMD", hs.View(1), hs.ID(0)),
 	}
 	transpMsg, err := follower.GetRegistry().MarshalMessage(&proposeMsg)
 	require.NoError(t, err)
-	
+
 	header := transport.NewHeader(leader.GetAddress(), leader.GetAddress(), follower.GetAddr())
-	
+
 	packet := transport.Packet{
 		Header: &header,
 		Msg:    &transpMsg,
 	}
-	
+
 	err = leader.Send(follower.GetAddr(), packet, 0)
 	require.NoError(t, err)
-	
+
 	time.Sleep(time.Second)
 
 	n1Outs := follower.GetOuts()
@@ -132,21 +157,18 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 	require.Equal(t, proposeMsg.Block.Hash(), cert.BlockHash())
 	// TODO: Verify signature
 	require.Equal(t, hs.ID(1), cert.Signer())
-	
+
 	// view increased by one
 	require.Equal(t, hs.View(2), follower.GetSyncView())
 }
 
-
 func Test_Hotstuff_FollowerIngoreProposalWithWrongSig(t *testing.T) {
 	transp := channel.NewTransport()
 
-	
 	hotstuffConf := z.NewHotstuffTemplate(t, 2)
 	follower := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAutostart(false))
 	leader, err := z.NewSenderSocket(transp, "127.0.0.1:0")
 	require.NoError(t, err)
-
 
 	follower.AddPeer(leader.GetAddress())
 
@@ -159,25 +181,25 @@ func Test_Hotstuff_FollowerIngoreProposalWithWrongSig(t *testing.T) {
 
 	// create a block with signature for Genesis but hash for parent of genesis -> wrong signature
 	block := hs.NewBlock(hs.GetGenesis().Parent(), qc, "TEST_CMD", hs.View(1), hs.ID(0))
-	
+
 	proposeMsg := hs.ProposeMsg{
-		ID: 0,
+		ID:          0,
 		AggregateQC: nil,
-		Block: block,
+		Block:       block,
 	}
 	transpMsg, err := follower.GetRegistry().MarshalMessage(&proposeMsg)
 	require.NoError(t, err)
-	
+
 	header := transport.NewHeader(leader.GetAddress(), leader.GetAddress(), follower.GetAddr())
-	
+
 	packet := transport.Packet{
 		Header: &header,
 		Msg:    &transpMsg,
 	}
-	
+
 	err = leader.Send(follower.GetAddr(), packet, 0)
 	require.NoError(t, err)
-	
+
 	time.Sleep(time.Second)
 
 	n1Outs := follower.GetOuts()
@@ -187,16 +209,13 @@ func Test_Hotstuff_FollowerIngoreProposalWithWrongSig(t *testing.T) {
 	require.Equal(t, 0, len(n1Outs))
 }
 
-
 func Test_Hotstuff_FollowerIngoreProposalWithWrongLeader(t *testing.T) {
 	transp := channel.NewTransport()
 
-	
 	hotstuffConf := z.NewHotstuffTemplate(t, 2)
 	follower := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAutostart(false))
 	leader, err := z.NewSenderSocket(transp, "127.0.0.1:0")
 	require.NoError(t, err)
-
 
 	follower.AddPeer(leader.GetAddress())
 
@@ -209,25 +228,25 @@ func Test_Hotstuff_FollowerIngoreProposalWithWrongLeader(t *testing.T) {
 
 	// block is created by ID 1 but leader has ID 0
 	block := hs.NewBlock(hs.GetGenesis().Hash(), qc, "TEST_CMD", hs.View(1), hs.ID(1))
-	
+
 	proposeMsg := hs.ProposeMsg{
-		ID: 0,
+		ID:          0,
 		AggregateQC: nil,
-		Block: block,
+		Block:       block,
 	}
 	transpMsg, err := follower.GetRegistry().MarshalMessage(&proposeMsg)
 	require.NoError(t, err)
-	
+
 	header := transport.NewHeader(leader.GetAddress(), leader.GetAddress(), follower.GetAddr())
-	
+
 	packet := transport.Packet{
 		Header: &header,
 		Msg:    &transpMsg,
 	}
-	
+
 	err = leader.Send(follower.GetAddr(), packet, 0)
 	require.NoError(t, err)
-	
+
 	time.Sleep(time.Second)
 
 	n1Outs := follower.GetOuts()
@@ -240,12 +259,10 @@ func Test_Hotstuff_FollowerIngoreProposalWithWrongLeader(t *testing.T) {
 func Test_Hotstuff_FollowerIngoreProposalWithWrongLeader2(t *testing.T) {
 	transp := channel.NewTransport()
 
-	
 	hotstuffConf := z.NewHotstuffTemplate(t, 2)
 	follower := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAutostart(false))
 	leader, err := z.NewSenderSocket(transp, "127.0.0.1:0")
 	require.NoError(t, err)
-
 
 	follower.AddPeer(leader.GetAddress())
 
@@ -258,26 +275,26 @@ func Test_Hotstuff_FollowerIngoreProposalWithWrongLeader2(t *testing.T) {
 
 	// Block is correct
 	block := hs.NewBlock(hs.GetGenesis().Hash(), qc, "TEST_CMD", hs.View(1), hs.ID(0))
-	
+
 	proposeMsg := hs.ProposeMsg{
 		// propose message not from leader
-		ID: 1,
+		ID:          1,
 		AggregateQC: nil,
-		Block: block,
+		Block:       block,
 	}
 	transpMsg, err := follower.GetRegistry().MarshalMessage(&proposeMsg)
 	require.NoError(t, err)
-	
+
 	header := transport.NewHeader(leader.GetAddress(), leader.GetAddress(), follower.GetAddr())
-	
+
 	packet := transport.Packet{
 		Header: &header,
 		Msg:    &transpMsg,
 	}
-	
+
 	err = leader.Send(follower.GetAddr(), packet, 0)
 	require.NoError(t, err)
-	
+
 	time.Sleep(time.Second)
 
 	n1Outs := follower.GetOuts()
@@ -287,17 +304,14 @@ func Test_Hotstuff_FollowerIngoreProposalWithWrongLeader2(t *testing.T) {
 	require.Equal(t, 0, len(n1Outs))
 }
 
-
-
 func Test_Hotstuff_LeaderAcceptVoteMsg(t *testing.T) {
 	transp := channel.NewTransport()
 
-	
 	hotstuffConf := z.NewHotstuffTemplate(t, 2)
 	// node1 comunicates with socket directly and socket creates responses with the help of "node0"
 	node0 := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 0, hotstuffConf)
 	node1 := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf)
-	
+
 	socket, err := transp.CreateSocket("127.0.0.1:0")
 	require.NoError(t, err)
 
@@ -307,14 +321,11 @@ func Test_Hotstuff_LeaderAcceptVoteMsg(t *testing.T) {
 	defer node1.Stop()
 
 	time.Sleep(time.Second)
-	
+
 	n1Outs := node0.GetOuts()
 	rumor := z.GetRumor(t, n1Outs[0].Msg)
 	propose := z.GetHSPropose(t, rumor.Rumors[0].Msg)
 	block := propose.Block
-
-
-
 
 	cert, err := node0.CreatePartialCert(block)
 	require.NoError(t, err)
@@ -346,12 +357,12 @@ func Test_Hotstuff_LeaderAcceptVoteMsg(t *testing.T) {
 	require.NoError(t, err)
 
 	header := transport.NewHeader(socket.GetAddress(), socket.GetAddress(), node1.GetAddr())
-	
+
 	packet := transport.Packet{
 		Header: &header,
 		Msg:    &rumorTransport,
 	}
-	
+
 	err = socket.Send(node1.GetAddr(), packet, 0)
 	require.NoError(t, err)
 
@@ -363,9 +374,6 @@ func Test_Hotstuff_LeaderAcceptVoteMsg(t *testing.T) {
 	//TODO Check response
 
 }
-
-
-
 
 /*
 

@@ -113,4 +113,7 @@ type HTTest interface {
 	GetHTID() hs.ID
 	InsertBlock(block *hs.Block)
 	CreatePartialCert(block *hs.Block) (cert hs.PartialCert, err error)
+	StartSyncTimer()
+	GetHTStopVote() hs.View
+	CheckSyncTimeoutMap(v hs.View, id hs.ID) bool
 }

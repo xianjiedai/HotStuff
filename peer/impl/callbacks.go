@@ -107,7 +107,6 @@ func PrivateMessageCallback(n *node) func(msg types.Message, pkt transport.Packe
 
 		_, isRecipient := privateMsg.Recipients[n.conf.Socket.GetAddress()]
 
-
 		if n.conf.HotstuffConfiguration.Replicas == nil {
 			_, isCorrectHSID := privateMsg.Recipients[string(n.conf.HotstuffConfiguration.ID)]
 			isRecipient = isRecipient || isCorrectHSID
@@ -445,7 +444,7 @@ func PaxosPromiseCallback(n *node) func(msg types.Message, pkt transport.Packet)
 		}
 
 		n.paxos.Lock() // LOCK
-		isMyID := callbackMsg.ID % n.conf.TotalPeers == n.conf.PaxosID % n.conf.TotalPeers
+		isMyID := callbackMsg.ID%n.conf.TotalPeers == n.conf.PaxosID%n.conf.TotalPeers
 		if callbackMsg.Step != n.paxos.tlc || (isMyID && n.paxos.proposerState != Phase1) {
 			n.paxos.Unlock() // UNLOCK
 			return nil
@@ -472,14 +471,14 @@ func PaxosAcceptCallback(n *node) func(msg types.Message, pkt transport.Packet) 
 			return xerrors.Errorf("wrong message type %T (should be PaxosAcceptMessage)", msg)
 		}
 		n.paxos.Lock() // LOCK
-		isMyID := callbackMsg.ID % n.conf.TotalPeers == n.conf.PaxosID % n.conf.TotalPeers
+		isMyID := callbackMsg.ID%n.conf.TotalPeers == n.conf.PaxosID%n.conf.TotalPeers
 		if callbackMsg.Step != n.paxos.tlc || (isMyID && n.paxos.proposerState != Phase2) {
 			n.paxos.Unlock() // UNLOCK
 			return nil
 		}
 		reachedThresh := n.addAcceptAndCheckThresh(callbackMsg)
 		if reachedThresh {
-			if n.paxos.proposerState == Phase2 && callbackMsg.ID % n.conf.TotalPeers == n.conf.PaxosID % n.conf.TotalPeers {
+			if n.paxos.proposerState == Phase2 && callbackMsg.ID%n.conf.TotalPeers == n.conf.PaxosID%n.conf.TotalPeers {
 				n.paxos.acceptsNotify <- &callbackMsg.Value
 				n.paxos.setState(TLC)
 				n.paxos.Unlock() // UNLOCK

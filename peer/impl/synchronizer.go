@@ -57,7 +57,7 @@ func (s *Synchronizer) InitModule() {
 func NewSync(viewDuration time.Duration, log *zerolog.Logger) *Synchronizer {
 	return &Synchronizer{
 		currentView: 1,
-		logger: log,
+		logger:      log,
 
 		duration: viewDuration,
 		timer:    oneShotTimer{time.AfterFunc(0, func() {})}, // dummy timer that will be replaced after start() is called
@@ -113,6 +113,14 @@ func (s *Synchronizer) stopTimeoutTimer() {
 func (n *node) SyncronizerStart() error {
 	s := n.hotstuff.synchronizer
 	n.HSstartTimeoutTimer()
+
+	/*
+		// use context to stop timer to prevent leakage
+		go func() {
+				<-ctx.Done()
+				s.stopTimeoutTimer()
+			}()
+	*/
 
 	// start the initial proposal
 	if view := s.View(); view == 1 && s.leaderRotation.GetLeader(view) == n.hotstuff.conf.ID {
@@ -206,7 +214,6 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 		return nil
 	} else {
 		s.mut.Unlock()
-
 	}
 
 	s.logger.Debug().Msgf("OnLocalTimeout: %v", view)
@@ -271,6 +278,8 @@ func (n *node) HSOnRemoteTimeout(timeout hs.TimeoutMsg) error {
 		}
 		s.mut.Unlock()
 	}()
+
+	//s.logger.Debug().Msgf("node ", s.configuration.ID, ": receiving remote timeout from node", timeout.ID)
 
 	verifier := s.crypto
 	if !verifier.Verify(timeout.ViewSignature, timeout.View.ToBytes()) {
@@ -436,7 +445,7 @@ func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 		go func() {
 			// XJ: set a 2 seconds interval before actually propose a msg
 			time.Sleep(n.hotstuff.conf.NetworkDelay)
-			err := n.Propose(syncInfo)
+			err := n.Propose(s.SyncInfo())
 			if err != nil {
 				s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
 			}

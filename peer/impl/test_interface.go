@@ -17,7 +17,6 @@ func (n *node) CreateQC(block *hs.Block, signatures []hs.PartialCert) (cert hs.Q
 
 // SignMsg: generate signature for any msg
 func (n *node) SignMsg(message []byte) (signature hs.QuorumSignature, err error) {
-	//print(n.hotstuff.crypto)
 	return n.hotstuff.crypto.Sign(message)
 }
 
@@ -52,4 +51,36 @@ func (n *node) CreatePartialCert(block *hs.Block) (cert hs.PartialCert, err erro
 
 func (n *node) InsertBlock(block *hs.Block) {
 	n.hotstuff.blockChain.Store(block)
+}
+
+func (n *node) StartSyncTimer() {
+	// always nil
+	err := n.SyncronizerStart()
+	if err != nil {
+		return
+	}
+}
+
+func (n *node) GetHTStopVote() hs.View {
+	return n.hotstuff.getStopVoting()
+}
+
+func (n *node) CheckSyncTimeoutMap(v hs.View, id hs.ID) bool {
+	_, ok := n.hotstuff.synchronizer.GetSyncTimeoutMap(v, id)
+	return ok
+}
+
+func (s *Synchronizer) GetSyncTimeoutMap(v hs.View, id hs.ID) (hs.TimeoutMsg, bool) {
+	s.mut.Lock()
+	defer s.mut.Unlock()
+	timeouts, ok := s.timeouts[v]
+	if !ok {
+		return hs.TimeoutMsg{}, false
+	}
+	dd, ok := timeouts[id]
+	if !ok {
+		return hs.TimeoutMsg{}, false
+	}
+
+	return dd, true
 }

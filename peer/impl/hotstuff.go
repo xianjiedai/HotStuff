@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"time"
 
 	"go.dedis.ch/cs438/peer/hotstuff/crypto/ecdsa"
 
@@ -16,7 +17,7 @@ import (
 )
 
 type Hotstuff struct {
-	chainedHS   Rules
+	chainedHS Rules
 
 	conf       hs.Configuration
 	blockChain hs.BlockChain
@@ -27,6 +28,7 @@ type Hotstuff struct {
 	synchronizer   *Synchronizer
 
 	sync.Mutex
+	startedCommands int
 	waitingCommands map[hs.Command]struct{}
 	lastVote        hs.View
 
@@ -64,6 +66,22 @@ func (n *node) Extends(block, target *hs.Block) bool {
 	return n.hotstuff.blockChain.Extends(block, target)
 }
 
+
+func (n *node) GetBlockChain() map[hs.Hash]*hs.Block {
+	return n.hotstuff.blockChain.GetBlockChain()
+}
+
+
+
+func (n *node) GetCommittedBlocks() []hs.Block {
+	return n.hotstuff.blockChain.GetCommittedBlocks()
+}
+
+
+func (n *node) GetMeanLatency() time.Duration {
+	return n.hotstuff.blockChain.GetMeanLatency()
+}
+
 // ------------------------ PUBLIC INTERFACE -------------------------------------------
 
 func hotstuffNew(node *node) *Hotstuff {
@@ -72,6 +90,7 @@ func hotstuffNew(node *node) *Hotstuff {
 	chainedHS := NewChainedHS(!node.conf.HotstuffConfiguration.UseTwoChain)
 	blockChain := hs.NewHSStore(node.conf.HotstuffConfiguration)
 	synchronizer := NewSync(node.conf.HotstuffConfiguration.ViewTimeout, &node.log)
+	blockChain.Store(hs.GetGenesis())
 
 	cryptoIns.Init(blockChain, node.conf.HotstuffConfiguration)
 
@@ -95,12 +114,17 @@ func (hs *Hotstuff) hotstuffInit() {
 func (hs *Hotstuff) getNextCommand() (hs.Command, bool) {
 	hs.Lock()
 	defer hs.Unlock()
+	if hs.conf.MaxMessages != 0 && hs.startedCommands >= hs.conf.MaxMessages {
+		return "", false
+	}
+
+	hs.startedCommands++;
 
 	/*
-	for cmd := range hs.waitingCommands {
-		delete(hs.waitingCommands, cmd)
-		return cmd, true
-	}*/
+		for cmd := range hs.waitingCommands {
+			delete(hs.waitingCommands, cmd)
+			return cmd, true
+		}*/
 
 	return "CMD_MSG", true
 }
@@ -118,6 +142,13 @@ func (hot *Hotstuff) StopVoting(view hs.View) {
 		hot.lastVote = view
 	}
 	hot.Unlock()
+}
+
+// getStopVoting ensures that no voting happens in a view earlier than `view`.
+func (hot *Hotstuff) getStopVoting() hs.View {
+	hot.Lock()
+	defer hot.Unlock()
+	return hot.lastVote
 }
 
 // Propose creates a new proposal.
@@ -438,7 +469,7 @@ func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
 
 	// Note that we do not call UpdateHighQC here.
 	// This is done through AdvanceView, which the Consensus implementation will call.
-	ch.log.Debug().Msgf("PRE_COMMIT: ", block1)
+	ch.log.Debug().Msgf("PRE_COMMIT: %v", block1)
 
 	block2, ok := ch.qcRef(block1.QuorumCert())
 	if !ok {
@@ -447,7 +478,7 @@ func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
 
 	if ch.useThreeChained {
 		if block2.View() > ch.bLock.View() {
-			ch.log.Debug().Msgf("COMMIT: ", block2)
+			ch.log.Debug().Msgf("COMMIT: %v", block2)
 			ch.bLock = block2
 		}
 
@@ -457,13 +488,13 @@ func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
 		}
 
 		if block1.Parent() == block2.Hash() && block2.Parent() == block3.Hash() {
-			ch.log.Debug().Msgf("DECIDE: ", block3)
+			ch.log.Debug().Msgf("DECIDE: %v", block3)
 			return block3
 		}
 	} else {
 		if block.Parent() == block1.Hash() && block.View() == block1.View()+1 &&
 			block1.Parent() == block2.Hash() && block1.View() == block2.View()+1 {
-			ch.log.Debug().Msgf("COMMIT: ", block2)
+			ch.log.Debug().Msgf("COMMIT: %v", block2)
 			return block2
 		}
 	}
@@ -530,5 +561,5 @@ type RRLeader struct {
 }
 
 func (l *RRLeader) GetLeader(view hs.View) hs.ID {
-	return hs.ID((view-1) % hs.View(l.n))
+	return hs.ID((view - 1) % hs.View(l.n))
 }

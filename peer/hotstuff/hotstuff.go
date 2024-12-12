@@ -14,18 +14,21 @@ type BlockChain interface {
 	// Store stores a block in the blockchain.
 	Store(*Block)
 
-	// Searches locally for a block	
+	// Searches locally for a block
 	LocalGet(Hash) (*Block, bool)
 
 	// get block (also from the network if needed)
 	Get(Hash) (*Block, bool)
-
 
 	// Extends checks if the given block extends the branch of the target hash.
 	Extends(block, target *Block) bool
 
 	// Commit adds the block hash to the committed blocks list.
 	Commit(block *Block) error
+
+	GetBlockChain() map[Hash]*Block
+	GetCommittedBlocks() []Block
+	GetMeanLatency() time.Duration
 }
 
 type HotstuffConsensus interface {
@@ -41,6 +44,11 @@ type HotstuffConsensus interface {
 
 	// Extends checks if the given block extends the branch of the target hash.
 	Extends(block, target *Block) bool
+
+
+	GetBlockChain() map[Hash]*Block
+	GetCommittedBlocks() []Block
+	GetMeanLatency() time.Duration
 }
 
 // Replica represents a remote replica participating in the consensus protocol.
@@ -72,6 +80,9 @@ type Configuration struct {
 	NetworkDelay time.Duration
 	// View Timeout
 	ViewTimeout time.Duration
+
+	// if MaxMessages = 0 -> run infinitely -> else we only propose MaxMessages total messages
+	MaxMessages int
 }
 
 type Consensus interface {
@@ -100,7 +111,8 @@ const LastBlockKey = "0000000000000000000000000000000000000000000000000000000000
 
 type Store struct {
 	sync.RWMutex
-	conf Configuration
+	conf  Configuration
+	lastCommited *Block
 	chain map[Hash]*Block
 	// Contains in value the timestamps of uncomitted block at point of chain entry.
 	uncommittedBlocks map[Hash]time.Time
@@ -110,7 +122,8 @@ type Store struct {
 
 func NewHSStore(conf Configuration) BlockChain {
 	return &Store{
-		conf: conf,
+		conf:              conf,
+		lastCommited: 	   nil,
 		chain:             make(map[Hash]*Block),
 		uncommittedBlocks: make(map[Hash]time.Time),
 		committedBlocks:   make(map[Hash]time.Duration),
@@ -157,5 +170,51 @@ func (store *Store) Commit(block *Block) error {
 		return xerrors.Errorf("Block to commit with hash %v is not yet in blockchain", block.Hash())
 	}
 	store.committedBlocks[block.Hash()] = time.Since(lastTime)
+	store.lastCommited = block
 	return nil
+}
+
+
+func (store *Store) GetBlockChain() map[Hash]*Block {
+	store.Lock()
+	defer store.Unlock()
+
+	clone := make(map[Hash]*Block)
+	for key, val := range store.chain {
+		clone[key] = val
+	}
+
+	return clone
+}
+
+func (store *Store) GetCommittedBlocks() []Block {
+	store.Lock()
+	defer store.Unlock()
+
+	committedBlocks := make([]Block, len(store.committedBlocks))
+	currentBlock := store.lastCommited
+	for ind := len(store.committedBlocks) - 1; ind >= 0 && currentBlock != nil;ind --{
+		committedBlocks[ind] = *currentBlock
+		currentBlock = store.chain[currentBlock.parent]
+	}
+	for hash := range store.committedBlocks {
+		committedBlocks = append(committedBlocks, *store.chain[hash])
+	}
+
+	return committedBlocks
+}
+
+func (store *Store) GetMeanLatency() time.Duration {
+	store.Lock()
+	defer store.Unlock()
+
+	if len(store.committedBlocks) == 0 {
+		return 0
+	}
+
+	var meanDuration time.Duration
+	for _, duration := range store.committedBlocks {
+		meanDuration += duration
+	}
+	return meanDuration / time.Duration(len(store.committedBlocks))
 }
