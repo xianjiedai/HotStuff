@@ -10,12 +10,59 @@ import (
 	"go.dedis.ch/cs438/transport/channel"
 )
 
+func Test_Hotstuff_Integration_Dummy_Consensus(t *testing.T) {
+	transp := channel.NewTransport()
+
+	// Note: we are setting the antientropy on each peer to make sure all rumors
+	// are spread among peers.
+
+	nrNodes := 4
+	nodes := make([]z.TestNode, nrNodes)
+	hotstuffConf := z.NewHotstuffTemplate(t, 4)
+	for i := 0; i < nrNodes; i++ {
+		nodes[i] = z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAntiEntropy(time.Second))
+		defer nodes[i].Stop()
+	}
+
+	nodes[0].AddPeer(nodes[1].GetAddr())
+	nodes[0].AddPeer(nodes[2].GetAddr())
+	nodes[0].AddPeer(nodes[3].GetAddr())
+
+	nodes[1].AddPeer(nodes[0].GetAddr())
+	nodes[1].AddPeer(nodes[2].GetAddr())
+	nodes[1].AddPeer(nodes[3].GetAddr())
+
+	nodes[2].AddPeer(nodes[1].GetAddr())
+	nodes[2].AddPeer(nodes[2].GetAddr())
+	nodes[2].AddPeer(nodes[0].GetAddr())
+
+	nodes[3].AddPeer(nodes[1].GetAddr())
+	nodes[3].AddPeer(nodes[2].GetAddr())
+	nodes[3].AddPeer(nodes[0].GetAddr())
+
+	// sleep for a period longer than a view duration to verify no consensus
+	time.Sleep(time.Second * 12)
+
+	// consensus cannot be reached
+	require.Equal(t, hs.View(1), nodes[0].GetSyncView())
+	require.Equal(t, hs.View(1), nodes[1].GetSyncView())
+
+	n1Blocks := nodes[0].GetCommittedBlocks()
+	n2Blocks := nodes[1].GetCommittedBlocks()
+	n3Blocks := nodes[2].GetCommittedBlocks()
+
+	// wrong requirement
+	require.Equal(t, 0, len(n1Blocks))
+	require.Equal(t, 0, len(n2Blocks))
+	require.Equal(t, 0, len(n3Blocks))
+
+}
+
 // If there are 2 connected nodes the Threashold is 3, then there is no chance a consensus is reached. We then add a
 // third node and a consensus should eventually be reached and name stores
 // updated.
 func Test_Hotstuff_Integration_Eventual_Consensus(t *testing.T) {
 	transp := channel.NewTransport()
-
 
 	// Note: we are setting the antientropy on each peer to make sure all rumors
 	// are spread among peers.
@@ -34,7 +81,8 @@ func Test_Hotstuff_Integration_Eventual_Consensus(t *testing.T) {
 	nodes[0].AddPeer(nodes[1].GetAddr())
 	nodes[1].AddPeer(nodes[0].GetAddr())
 
-	time.Sleep(time.Second * 3)
+	// wait for long enough time to verify no view advance
+	time.Sleep(time.Second * 12)
 
 	// consensus cannot be reached
 	require.Equal(t, hs.View(1), nodes[0].GetSyncView())
@@ -66,9 +114,6 @@ func Test_Hotstuff_Integration_Eventual_Consensus(t *testing.T) {
 
 }
 
-
-
-
 // Given the following topology using 2 chained:
 //
 //	A <-> B
@@ -82,7 +127,7 @@ func Test_Hotstuff_Integration_Eventual_Consensus(t *testing.T) {
 //	B -> B: Vote (broadcast-private)
 //
 //	B -> A: Propose2 (broadcast, i.e also processed locally by B)
-//  
+//
 //  --> A, B commits
 //
 //	B -> A: Vote2 (broadcast)
@@ -166,7 +211,6 @@ func Test_Hotstuff_Integration_Simple_Consensus(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, cert, vote.PartialCert)
 
-
 	// 2>> Rumor(1):Private:Vote
 	msg, pkt = z.GetRumorWithSequence(t, n2outs, 1)
 	require.NotNil(t, msg)
@@ -209,7 +253,6 @@ func Test_Hotstuff_Integration_Simple_Consensus(t *testing.T) {
 	require.NotEqual(t, nil, propose.Block.QuorumCert())
 	require.NotEqual(t, nil, propose.AggregateQC)
 
-
 	// 2>> Rumor(3):Private:Vote
 
 	msg, pkt = z.GetRumorWithSequence(t, n2outs, 3)
@@ -233,8 +276,6 @@ func Test_Hotstuff_Integration_Simple_Consensus(t *testing.T) {
 	cert, err = node2.CreatePartialCert(block2)
 	require.NoError(t, err)
 	require.Equal(t, cert, vote.PartialCert)
-
-
 
 	// 1>> Rumor(3):Private:Vote2
 
@@ -260,7 +301,6 @@ func Test_Hotstuff_Integration_Simple_Consensus(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, cert, vote.PartialCert)
 
-
 	// see that both comitted
 	n1Blocks := node1.GetCommittedBlocks()
 	n2Blocks := node2.GetCommittedBlocks()
@@ -272,7 +312,6 @@ func Test_Hotstuff_Integration_Simple_Consensus(t *testing.T) {
 	require.Equal(t, block1.Hash(), n1Blocks[0].Hash())
 	require.Equal(t, block1.Hash(), n2Blocks[0].Hash())
 }
-
 
 // Stress Test with multiple nodes each proposing multiple messages
 func Test_Hotstuff_Integration_Consensus_Stress_Test(t *testing.T) {
@@ -298,12 +337,9 @@ func Test_Hotstuff_Integration_Consensus_Stress_Test(t *testing.T) {
 
 	for _, node := range nodes {
 		blocks := node.GetCommittedBlocks()
-		require.Equal(t, numMessages * numNodes, len(blocks))
+		require.Equal(t, numMessages*numNodes, len(blocks))
 	}
 }
-
-
-
 
 // Crash Fault
 func Test_Hotstuff_Integration_Consensus_CrashFault(t *testing.T) {
@@ -327,13 +363,13 @@ func Test_Hotstuff_Integration_Consensus_CrashFault(t *testing.T) {
 
 	time.Sleep(1 * time.Second)
 
-	nodes[numNodes - 1].Stop()
+	nodes[numNodes-1].Stop()
 
 	time.Sleep(8 * time.Second)
 
 	lastHash := hs.Hash{}
 	for ind, node := range nodes {
-		if ind >= numNodes - 1 {
+		if ind >= numNodes-1 {
 			break
 		}
 
@@ -342,7 +378,7 @@ func Test_Hotstuff_Integration_Consensus_CrashFault(t *testing.T) {
 		lastBlock := blocks[len(blocks)-1]
 		if lastHash == (hs.Hash{}) {
 			lastHash = lastBlock.Hash()
-		} 
+		}
 		require.Equal(t, lastHash, lastBlock.Hash())
 	}
 }
