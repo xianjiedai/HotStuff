@@ -193,6 +193,7 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 	}()
 
 	// On local timeout: start next timer immediately
+	s.logger.Debug().Msgf("OnLocalTimeout: %v in view %v", n.conf.Socket.GetAddress(), viewLocal)
 	n.HSstartTimeoutTimer()
 	view := s.View()
 
@@ -200,6 +201,9 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 	s.mut.Lock()
 	lastTO := s.lastTimeout
 	if lastTO != nil && lastTO.View == view {
+		s.logger.Debug().Msgf("OnLocalTimeout: previous timeout msg n"+
+			"ot sent yet %v in view %v", n.conf.Socket.GetAddress(), viewLocal)
+
 		serdeToMsg, err := serde.SerializeTimeoutMsg(*lastTO)
 		if err != nil {
 			return err
@@ -220,7 +224,7 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 		s.mut.Unlock()
 	}
 
-	s.logger.Debug().Msgf("OnLocalTimeout: %v", view)
+	//s.logger.Debug().Msgf("OnLocalTimeout: %v", view)
 
 	sig, err := s.crypto.Sign(view.ToBytes())
 	if err != nil {
@@ -266,7 +270,9 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 			s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
 		}
 	}()
-	return n.HSOnRemoteTimeout(timeoutMsg)
+	//since broadcast will process the pkg locally, we can neglect
+	//return n.HSOnRemoteTimeout(timeoutMsg)
+	return nil
 }
 
 // OnRemoteTimeout handles an incoming timeout from a remote replica.
@@ -292,7 +298,7 @@ func (n *node) HSOnRemoteTimeout(timeout hs.TimeoutMsg) error {
 	if !verifier.Verify(timeout.ViewSignature, timeout.View.ToBytes()) {
 		return xerrors.Errorf("Signature verification failed")
 	}
-	s.logger.Debug().Msgf("OnRemoteTimeout: %v", timeout)
+	s.logger.Debug().Msgf("OnRemoteTimeout of %v : %v", n.conf.Socket.GetAddress(), timeout)
 
 	/*
 		A. timeout from myself:

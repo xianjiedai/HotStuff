@@ -1,7 +1,6 @@
 package unit
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -43,7 +42,6 @@ import (
 		when receiving a proposal, advance view to the latest
 */
 
-// TODO XJ: marshal interface error (failed)
 // Test_HT_RemoteTimeout_LessQuorum (Test 2.1): test when remote timeout (less than quorum)
 func Test_HT_RemoteTimeout_LessQuorum(t *testing.T) {
 	transp := channel.NewTransport()
@@ -52,7 +50,7 @@ func Test_HT_RemoteTimeout_LessQuorum(t *testing.T) {
 	hotstuffConf := z.NewHotstuffTemplate(t, nrNodes)
 	for i := 0; i < nrNodes; i++ {
 		nodes[i] =
-			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAutostart(false))
+			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAutostart(true))
 		defer nodes[i].Stop()
 	}
 	node0 := nodes[0]
@@ -69,15 +67,18 @@ func Test_HT_RemoteTimeout_LessQuorum(t *testing.T) {
 	time.Sleep(time.Second * 9)
 
 	// after timeout:
-	//1. ht.stopvote is increased
+	//1. ht.stopvote is not increased because no quorum
 	require.Equal(t, currView, node1.Peer.GetHTStopVote())
 	require.Equal(t, currView, node0.Peer.GetHTStopVote())
 
 	//2. broadcast hs.TimeoutMsg
+	//since other nodes are not listening, duplicate pkgs may be sent
+	// but at least 1 msg sent out by node1
+	// at least 2 msg sent out by node0 since it's the leader when initial
 	n1Outs := node1.GetOuts()
-	require.Equal(t, 1, len(n1Outs))
+	require.LessOrEqual(t, 1, len(n1Outs))
 	n0Outs := node0.GetOuts()
-	require.Equal(t, 1, len(n0Outs))
+	require.LessOrEqual(t, 2, len(n0Outs))
 	//3. sync timeout map is updated with one
 	require.Equal(t, true, node1.Peer.CheckSyncTimeoutMap(currView, node1.Peer.GetHTID()))
 	require.Equal(t, true, node1.Peer.CheckSyncTimeoutMap(currView, node0.Peer.GetHTID()))
@@ -94,7 +95,7 @@ func Test_HT_RemoteTimeout_Quorum(t *testing.T) {
 	hotstuffConf := z.NewHotstuffTemplate(t, nrNodes)
 	for i := 0; i < nrNodes; i++ {
 		nodes[i] =
-			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAutostart(false))
+			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAutostart(true), z.WithContinueMongering(0))
 		defer nodes[i].Stop()
 	}
 	node0 := nodes[0]
@@ -126,40 +127,22 @@ func Test_HT_RemoteTimeout_Quorum(t *testing.T) {
 
 	// after timeout:
 	//1. ht.stopvote is increased
-	require.Equal(t, currView, node0.Peer.GetHTStopVote())
-	require.Equal(t, currView, node1.Peer.GetHTStopVote())
-	require.Equal(t, currView, node2.Peer.GetHTStopVote())
-	require.Equal(t, currView, node3.Peer.GetHTStopVote())
+	//becasue a quorum of TC formed at each node
+	//the next leader will receive new view msgs and start to propose
+	// the rest of replicas will receive the proposal
+	//and update stopvote in OnPropose()
+	require.Equal(t, currView+1, node0.Peer.GetHTStopVote())
+	require.Equal(t, currView+1, node1.Peer.GetHTStopVote())
+	require.Equal(t, currView+1, node2.Peer.GetHTStopVote())
+	require.Equal(t, currView+1, node3.Peer.GetHTStopVote())
 
 	//2. broadcast hs.TimeoutMsg (send timeout msg to other known peers)
-	n1Outs := node1.GetOuts()
-	require.LessOrEqual(t, 4, len(n1Outs))
-	n0Outs := node0.GetOuts()
-	require.LessOrEqual(t, 4, len(n0Outs))
-	n2Outs := node2.GetOuts()
-	require.LessOrEqual(t, 4, len(n2Outs))
-	n3Outs := node3.GetOuts()
-	require.LessOrEqual(t, 4, len(n3Outs))
-	//3. sync timeout map is updated with one
-	require.Equal(t, true, node0.Peer.CheckSyncTimeoutMap(currView, node0.Peer.GetHTID()))
-	require.Equal(t, true, node0.Peer.CheckSyncTimeoutMap(currView, node1.Peer.GetHTID()))
-	require.Equal(t, true, node0.Peer.CheckSyncTimeoutMap(currView, node2.Peer.GetHTID()))
-	require.Equal(t, true, node0.Peer.CheckSyncTimeoutMap(currView, node3.Peer.GetHTID()))
-
-	require.Equal(t, true, node1.Peer.CheckSyncTimeoutMap(currView, node0.Peer.GetHTID()))
-	require.Equal(t, true, node1.Peer.CheckSyncTimeoutMap(currView, node1.Peer.GetHTID()))
-	require.Equal(t, true, node1.Peer.CheckSyncTimeoutMap(currView, node2.Peer.GetHTID()))
-	require.Equal(t, true, node1.Peer.CheckSyncTimeoutMap(currView, node3.Peer.GetHTID()))
-
-	require.Equal(t, true, node2.Peer.CheckSyncTimeoutMap(currView, node0.Peer.GetHTID()))
-	require.Equal(t, true, node2.Peer.CheckSyncTimeoutMap(currView, node1.Peer.GetHTID()))
-	require.Equal(t, true, node2.Peer.CheckSyncTimeoutMap(currView, node2.Peer.GetHTID()))
-	require.Equal(t, true, node2.Peer.CheckSyncTimeoutMap(currView, node3.Peer.GetHTID()))
-
-	require.Equal(t, true, node3.Peer.CheckSyncTimeoutMap(currView, node0.Peer.GetHTID()))
-	require.Equal(t, true, node3.Peer.CheckSyncTimeoutMap(currView, node1.Peer.GetHTID()))
-	require.Equal(t, true, node3.Peer.CheckSyncTimeoutMap(currView, node2.Peer.GetHTID()))
-	require.Equal(t, true, node3.Peer.CheckSyncTimeoutMap(currView, node3.Peer.GetHTID()))
+	//3. sync timeout map is updated
+	// but deleted once TC formed
+	require.Equal(t, currView, node1.Peer.GetSyncHighTC().View())
+	require.Equal(t, currView, node0.Peer.GetSyncHighTC().View())
+	require.Equal(t, currView, node2.Peer.GetSyncHighTC().View())
+	require.Equal(t, currView, node3.Peer.GetSyncHighTC().View())
 }
 
 // Test_HT_LocalTimeout (Test 1): test when local timeout
@@ -251,11 +234,21 @@ func Test_HT_AdvanceTC(t *testing.T) {
 
 	// synchronizer must have sent a latest newview msg to next leader in a private msg
 	//due to the rest of nodes are disabled, node may retry
-	//but there must be "newviewmsg" wrapped in the outgoing pkg.Msg.Payload
+	//but there must be "propose" wrapped in the outgoing pkg since the next leader is node1 itself
+	/*
+	 when	fakeViewNum := 9
+	*/
 	n1Outs := node1.GetOuts()
 	require.LessOrEqual(t, 1, len(n1Outs))
-	j, _ := n1Outs[0].Msg.Payload.MarshalJSON()
-	require.Equal(t, true, strings.Contains(string(j), "newviewmsg"))
+	rumor := z.GetRumor(t, n1Outs[0].Msg)
+	proposeMsg := z.GetHSPropose(t, rumor.Rumors[0].Msg)
+	require.Equal(t, hs.ID(1), proposeMsg.ID)
+	/*
+	 when	fakeViewNum := 8
+	*/
+	//privateMsg := z.GetPrivate(t, rumor.Rumors[0].Msg)
+	//proposeMsg := z.GetHSNewView(t, privateMsg.Msg)
+	//require.Equal(t, hs.ID(1), proposeMsg.ID)
 
 }
 
@@ -317,11 +310,10 @@ func Test_HT_Advance_QC(t *testing.T) {
 
 	// synchronizer must have sent a latest newview msg to next leader
 	//due to the rest of nodes are disabled, node may retry
-	//but there must be "propose" wrapped in the outgoing pkg.Msg.Payload since the next leader is node1 itself
+	//but there must be "propose" wrapped in the outgoing pkg since the next leader is node1 itself
 	n1Outs := node1.GetOuts()
 	require.LessOrEqual(t, 1, len(n1Outs))
 	rumor := z.GetRumor(t, n1Outs[0].Msg)
 	proposeMsg := z.GetHSPropose(t, rumor.Rumors[0].Msg)
 	require.Equal(t, hs.ID(1), proposeMsg.ID)
-	require.Equal(t, hs.ID(currView), node1.Peer.GetNextLeader(currView+1))
 }

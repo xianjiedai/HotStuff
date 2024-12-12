@@ -223,7 +223,7 @@ func NewHotstuffTemplate(t *testing.T, n int) []hs.Configuration {
 
 			NetworkDelay: 10 * time.Microsecond,
 			ViewTimeout:  5 * time.Second,
-			MaxMessages: 0,
+			MaxMessages:  0,
 		})
 	}
 	return configs
@@ -646,7 +646,8 @@ func GetEmpty(t *testing.T, msg *transport.Message) types.EmptyMessage {
 }
 
 func GetHSNewView(t *testing.T, msg *transport.Message) hs.NewViewMsg {
-	require.Equal(t, "newviewmsg", msg.Type)
+	//require.Equal(t, "newviewmsg", msg.Type)
+	require.Equal(t, "SerdeNewViewMsg", msg.Type)
 
 	var newView hs.SerdeNewViewMsg
 
@@ -675,7 +676,6 @@ func GetHSVote(t *testing.T, msg *transport.Message) hs.VoteMsg {
 	err := json.Unmarshal(msg.Payload, &vote)
 	require.NoError(t, err)
 
-
 	return serde.DeserializeVoteMsg(vote)
 }
 
@@ -687,7 +687,7 @@ func GetHSPropose(t *testing.T, msg *transport.Message) hs.ProposeMsg {
 	err := json.Unmarshal(msg.Payload, &serdePropose)
 	require.NoError(t, err)
 
-	propose:= serde.DeserializeProposeMsg(serdePropose)
+	propose := serde.DeserializeProposeMsg(serdePropose)
 	return propose
 }
 
