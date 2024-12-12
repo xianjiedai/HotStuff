@@ -87,8 +87,9 @@ func hotstuffNew(node *node) *Hotstuff {
 	chainedHS := NewChainedHS(!node.conf.HotstuffConfiguration.UseTwoChain)
 	blockChain := hs.NewHSStore(node.conf.HotstuffConfiguration)
 	synchronizer := NewSync(node.conf.HotstuffConfiguration.ViewTimeout, &node.log)
-	blockChain.Store(hs.GetGenesis())
 
+	//initial
+	blockChain.Store(hs.GetGenesis())
 	cryptoIns.Init(blockChain, node.conf.HotstuffConfiguration)
 
 	return &Hotstuff{
@@ -103,6 +104,7 @@ func hotstuffNew(node *node) *Hotstuff {
 		verifiedVotes:   make(map[hs.Hash][]hs.PartialCert),
 		bExec:           hs.GetGenesis(),
 		lastVote:        0,
+		startedCommands: 0,
 	}
 }
 
@@ -260,7 +262,7 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 		return err
 	}
 
-	if block.View() <= hot.lastVote {
+	if block.View() <= hot.getStopVoting() {
 		hot.log.Info().Msg("OnPropose: block view too old")
 		return xerrors.Errorf("OnPropose: block view too old")
 	}
@@ -271,11 +273,11 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 		return err
 	}
 
+	hot.Lock()
 	hot.lastVote = block.View()
-
+	hot.Unlock()
 	// TODO fabrice: register handler for vote responses
-
-	leaderID := hot.leaderRotation.GetLeader(hot.lastVote + 1)
+	leaderID := hot.leaderRotation.GetLeader(block.View() + 1)
 
 	voteMsg := hs.VoteMsg{
 		ID:          hot.conf.ID,
