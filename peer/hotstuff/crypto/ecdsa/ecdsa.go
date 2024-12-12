@@ -12,6 +12,7 @@ import (
 	hs "go.dedis.ch/cs438/peer/hotstuff"
 	"go.dedis.ch/cs438/peer/hotstuff/crypto"
 	"go.dedis.ch/cs438/peer/hotstuff/modules"
+	"golang.org/x/xerrors"
 )
 
 const (
@@ -185,4 +186,27 @@ func (ec *ecdsaBase) verifySingle(sig *Signature, hash hs.Hash) bool {
 	}
 	pk := replica.PublicKey.(*ecdsa.PublicKey)
 	return ecdsa.Verify(pk, hash[:], sig.R(), sig.S())
+}
+
+func ToSerdeQuorumSignature(sig hs.QuorumSignature) (hs.SerdeQuorumSignature, error) {
+	if sig == nil {
+		return nil, nil
+	}
+	ecdsaSig, ok := sig.(crypto.Multi[Signature])
+	if !ok {
+		return hs.SerdeQuorumSignature{}, xerrors.Errorf("signature for hotstuff must be of type ECDSA.")
+	}
+	qc := hs.SerdeQuorumSignature{}
+	for k, v := range ecdsaSig {
+		qc[k] = hs.SerdeSignature{R: v.r, S: v.s, Signer: v.signer}
+	}
+	return qc, nil
+}
+
+func FromSerdeQuorumSignature(sig hs.SerdeQuorumSignature) hs.QuorumSignature {
+	qc := crypto.Multi[Signature]{}
+	for k, v := range sig {
+		qc[k] = Signature{r: v.R, s: v.S, signer: v.Signer}
+	}
+	return qc
 }
