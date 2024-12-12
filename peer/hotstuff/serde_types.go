@@ -2,6 +2,31 @@ package hotstuff
 
 import "math/big"
 
+type SerdeProposeMsg struct {
+	ID          ID
+	Block       SerdeBlock
+	AggregateQC *SerdeAggregateQC
+}
+
+type SerdeVoteMsg struct {
+	ID          ID
+	PartialCert SerdePartialCert
+	Deferred    bool
+}
+
+type SerdeTimeoutMsg struct {
+	ID            ID
+	View          View
+	ViewSignature SerdeQuorumSignature
+	MsgSignature  SerdeQuorumSignature
+	SyncInfo      SerdeSyncInfo
+}
+
+type SerdeNewViewMsg struct {
+	ID       ID
+	SyncInfo SerdeSyncInfo
+}
+
 type SerdeQuorumSignature map[ID]SerdeSignature
 
 type SerdeSignature struct {
@@ -29,8 +54,19 @@ type SerdeAggregateQC struct {
 	View View
 }
 
-type SerdeProposeMsg struct {
-	ID          ID
-	Block       SerdeBlock
-	AggregateQC *SerdeAggregateQC
+type SerdePartialCert struct {
+	Signer    ID
+	Signature SerdeQuorumSignature
+	BlockHash Hash
+}
+
+type SerdeSyncInfo struct {
+	Qc  SerdeQuorumCert
+	Tc  SerdeTimeoutCert
+	Aqc SerdeAggregateQC
+}
+
+type SerdeTimeoutCert struct {
+	Signature SerdeQuorumSignature
+	View      View
 }
