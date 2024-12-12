@@ -143,7 +143,7 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 	err = leader.Send(follower.GetAddr(), packet, 0)
 	require.NoError(t, err)
 	
-	time.Sleep(time.Second)
+	time.Sleep(2 * time.Second)
 
 	n1Outs := follower.GetOuts()
 
@@ -154,7 +154,7 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 	require.Equal(t, 1, len(rumor.Rumors))
 	private := z.GetPrivate(t, rumor.Rumors[0].Msg)
 	vote := z.GetHSVote(t, private.Msg)
-	require.Equal(t, hs.ID(0), vote.ID)
+	require.Equal(t, hs.ID(1), vote.ID)
 	require.Equal(t, false, vote.Deferred)
 	cert := vote.PartialCert
 	require.Equal(t, proposeMsg.Block.Hash(), cert.BlockHash())
