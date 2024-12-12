@@ -15,10 +15,13 @@ import (
 )
 
 func Test_Hotstuff_LeaderSendProposeMsg(t *testing.T) {
+	leaderID := 0
+
 	transp := channel.NewTransport()
 
 	hotstuffConf := z.NewHotstuffTemplate(t, 2)
-	leader := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 0, hotstuffConf, z.WithAutostart(false))
+
+	leader := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", leaderID, hotstuffConf, z.WithAutostart(false))
 
 	follower, err := transp.CreateSocket("127.0.0.1:0")
 	require.NoError(t, err)
@@ -32,10 +35,12 @@ func Test_Hotstuff_LeaderSendProposeMsg(t *testing.T) {
 
 	n1Outs := leader.GetOuts()
 
-	time.Sleep(time.Second)
+	time.Sleep(time.Millisecond * 200)
 
-	// TODO: fix marshalling of Block
-	require.Equal(t, 1, len(n1Outs))
+	// we expect two messages
+	// 1) rumor(propose) by the leader
+	// 2) rumor(private(vote)) by the leader for itself
+	require.Equal(t, 2, len(n1Outs))
 	rumor := z.GetRumor(t, n1Outs[0].Msg)
 	require.Equal(t, 1, len(rumor.Rumors))
 	propose := z.GetHSPropose(t, rumor.Rumors[0].Msg)
@@ -45,6 +50,14 @@ func Test_Hotstuff_LeaderSendProposeMsg(t *testing.T) {
 	require.Equal(t, hs.ID(0), propose.Block.Proposer())
 	require.NotNil(t, propose.Block.QuorumCert())
 	require.Nil(t, propose.AggregateQC)
+
+	rumor2 := z.GetRumor(t, n1Outs[1].Msg)
+	require.Equal(t, 1, len(rumor2.Rumors))
+	private := z.GetPrivate(t, rumor2.Rumors[0].Msg)
+	vote := z.GetHSVote(t, private.Msg)
+
+	// leader must have voted for itself
+	require.Equal(t, vote.ID, hs.ID(leaderID))
 }
 
 
@@ -119,7 +132,7 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 
 	follower.AddPeer(leader.GetAddress())
 
-	
+
 	qc, err := fakeLeader.CreateQC(hs.GetGenesis(), []hs.PartialCert{})
 	require.NoError(t, err)
 
@@ -142,7 +155,7 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 
 	err = leader.Send(follower.GetAddr(), packet, 0)
 	require.NoError(t, err)
-	
+
 	time.Sleep(2 * time.Second)
 
 	n1Outs := follower.GetOuts()
