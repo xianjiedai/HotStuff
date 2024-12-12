@@ -6,6 +6,7 @@ import (
 	"time"
 
 	hs "go.dedis.ch/cs438/peer/hotstuff"
+	"go.dedis.ch/cs438/peer/hotstuff/serde"
 	"go.dedis.ch/cs438/transport"
 	"go.dedis.ch/cs438/types"
 	"golang.org/x/xerrors"
@@ -15,41 +16,46 @@ import (
 
 func HSProposeCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
 	return func(msg types.Message, pkt transport.Packet) error {
-		proposeMsg, ok := msg.(*hs.ProposeMsg)
+		serdeProposeMsg, ok := msg.(*hs.SerdeProposeMsg)
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-		return n.OnPropose(*proposeMsg)
+		proposeMsg := serde.DeserializeProposeMsg(*serdeProposeMsg)
+
+		return n.OnPropose(proposeMsg)
 	}
 }
 
 func HSVoteCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
 	return func(msg types.Message, pkt transport.Packet) error {
-		voteMsg, ok := msg.(*hs.VoteMsg)
+		serdeVoteMsg, ok := msg.(*hs.SerdeVoteMsg)
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-		return n.HSOnVote(*voteMsg)
+		voteMsg := serde.DeserializeVoteMsg(*serdeVoteMsg)
+		return n.HSOnVote(voteMsg)
 	}
 }
 
 func HSTimeoutCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
 	return func(msg types.Message, pkt transport.Packet) error {
-		timeoutMsg, ok := msg.(*hs.TimeoutMsg)
+		serdeTimeoutMsg, ok := msg.(*hs.SerdeTimeoutMsg)
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-		return n.HSOnRemoteTimeout(*timeoutMsg)
+		timeoutMsg := serde.DeserializeTimeoutMsg(*serdeTimeoutMsg)
+		return n.HSOnRemoteTimeout(timeoutMsg)
 	}
 }
 
 func HSNewViewCallback(n *node) func(msg types.Message, pkt transport.Packet) error {
 	return func(msg types.Message, pkt transport.Packet) error {
-		newViewMsg, ok := msg.(*hs.NewViewMsg)
+		serdeNewViewMsg, ok := msg.(*hs.SerdeNewViewMsg)
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-		return n.HSOnNewView(*newViewMsg)
+		newViewMsg := serde.DeserializeNewViewMsg(*serdeNewViewMsg)
+		return n.HSOnNewView(newViewMsg)
 	}
 }
 

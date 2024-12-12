@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.dedis.ch/cs438/peer"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
+	"go.dedis.ch/cs438/peer/hotstuff/serde"
 	"go.dedis.ch/cs438/registry"
 	"go.dedis.ch/cs438/registry/standard"
 
@@ -647,44 +648,46 @@ func GetEmpty(t *testing.T, msg *transport.Message) types.EmptyMessage {
 func GetHSNewView(t *testing.T, msg *transport.Message) hs.NewViewMsg {
 	require.Equal(t, "newviewmsg", msg.Type)
 
-	var newView hs.NewViewMsg
+	var newView hs.SerdeNewViewMsg
 
 	err := json.Unmarshal(msg.Payload, &newView)
 	require.NoError(t, err)
 
-	return newView
+	return serde.DeserializeNewViewMsg(newView)
 }
 
 func GetHSTimeout(t *testing.T, msg *transport.Message) hs.TimeoutMsg {
 	require.Equal(t, "timeout", msg.Type)
 
-	var timeout hs.TimeoutMsg
+	var timeout hs.SerdeTimeoutMsg
 
 	err := json.Unmarshal(msg.Payload, &timeout)
 	require.NoError(t, err)
 
-	return timeout
+	return serde.DeserializeTimeoutMsg(timeout)
 }
 
 func GetHSVote(t *testing.T, msg *transport.Message) hs.VoteMsg {
 	require.Equal(t, "vote", msg.Type)
 
-	var vote hs.VoteMsg
+	var vote hs.SerdeVoteMsg
 
 	err := json.Unmarshal(msg.Payload, &vote)
 	require.NoError(t, err)
 
-	return vote
+
+	return serde.DeserializeVoteMsg(vote)
 }
 
 func GetHSPropose(t *testing.T, msg *transport.Message) hs.ProposeMsg {
 	require.Equal(t, "propose", msg.Type)
 
-	var propose hs.ProposeMsg
+	var serdePropose hs.SerdeProposeMsg
 
-	err := json.Unmarshal(msg.Payload, &propose)
+	err := json.Unmarshal(msg.Payload, &serdePropose)
 	require.NoError(t, err)
 
+	propose:= serde.DeserializeProposeMsg(serdePropose)
 	return propose
 }
 

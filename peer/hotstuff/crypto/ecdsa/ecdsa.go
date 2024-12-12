@@ -188,25 +188,28 @@ func (ec *ecdsaBase) verifySingle(sig *Signature, hash hs.Hash) bool {
 	return ecdsa.Verify(pk, hash[:], sig.R(), sig.S())
 }
 
-func ToSerdeQuorumSignature(sig hs.QuorumSignature) (hs.SerdeQuorumSignature, error) {
+func ToSerdeQuorumSignature(sig hs.QuorumSignature) (*hs.SerdeQuorumSignature, error) {
 	if sig == nil {
 		return nil, nil
 	}
-	ecdsaSig, ok := sig.(crypto.Multi[Signature])
+	ecdsaSig, ok := sig.(crypto.Multi[*Signature])
 	if !ok {
-		return hs.SerdeQuorumSignature{}, xerrors.Errorf("signature for hotstuff must be of type ECDSA.")
+		return nil, xerrors.Errorf("signature for hotstuff must be of type ECDSA.")
 	}
-	qc := hs.SerdeQuorumSignature{}
+	qc := &hs.SerdeQuorumSignature{}
 	for k, v := range ecdsaSig {
-		qc[k] = hs.SerdeSignature{R: v.r, S: v.s, Signer: v.signer}
+		(*qc)[k] = hs.SerdeSignature{R: v.r, S: v.s, Signer: v.signer}
 	}
 	return qc, nil
 }
 
-func FromSerdeQuorumSignature(sig hs.SerdeQuorumSignature) hs.QuorumSignature {
-	qc := crypto.Multi[Signature]{}
-	for k, v := range sig {
-		qc[k] = Signature{r: v.R, s: v.S, signer: v.Signer}
+func FromSerdeQuorumSignature(sig *hs.SerdeQuorumSignature) hs.QuorumSignature {
+	if sig == nil {
+		return nil
+	}
+	qc := crypto.Multi[*Signature]{}
+	for k, v := range *sig {
+		qc[k] = &Signature{r: v.R, s: v.S, signer: v.Signer}
 	}
 	return qc
 }

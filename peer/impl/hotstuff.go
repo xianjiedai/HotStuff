@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"go.dedis.ch/cs438/peer/hotstuff/crypto/ecdsa"
+	"go.dedis.ch/cs438/peer/hotstuff/serde"
 
 	"github.com/rs/zerolog"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
@@ -106,9 +107,11 @@ func hotstuffNew(node *node) *Hotstuff {
 	}
 }
 
-func (hs *Hotstuff) hotstuffInit() {
-	hs.chainedHS.Init(hs.log, hs.blockChain, hs.synchronizer)
-	hs.synchronizer.Init(hs.blockChain, hs.leaderRotation, hs.crypto, &hs.log)
+func (h *Hotstuff) hotstuffInit() {
+	h.chainedHS.Init(h.log, h.blockChain, h.synchronizer)
+	h.synchronizer.Init(h.blockChain, h.leaderRotation, h.crypto, &h.log)
+
+	h.blockChain.Store(hs.GetGenesis())
 }
 
 func (hs *Hotstuff) getNextCommand() (hs.Command, bool) {
@@ -197,7 +200,11 @@ func (n *node) Propose(cert hs.SyncInfo) error {
 
 	hot.blockChain.Store(proposal.Block)
 
-	transpMsg, err := n.conf.MessageRegistry.MarshalMessage(&proposal)
+	serdePropose, err := serde.SerializeProposeMsg(proposal)
+	if err != nil {
+		return err
+	}
+	transpMsg, err := n.conf.MessageRegistry.MarshalMessage(&serdePropose)
 	if err != nil {
 		return err
 	}
@@ -277,7 +284,11 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 		Deferred:    false,
 	}
 
-	voteTransport, err := n.conf.MessageRegistry.MarshalMessage(&voteMsg)
+	serdeVoteMsg, err := serde.SerializeVoteMsg(voteMsg)
+	if err != nil {
+		return err
+	}
+	voteTransport, err := n.conf.MessageRegistry.MarshalMessage(&serdeVoteMsg)
 	if err != nil {
 		return err
 	}

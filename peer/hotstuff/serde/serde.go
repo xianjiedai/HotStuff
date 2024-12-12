@@ -63,23 +63,26 @@ func SerializeNewViewMsg(msg hs.NewViewMsg) (hs.SerdeNewViewMsg, error) {
 }
 
 func SerializeSyncInfo(si hs.SyncInfo) (hs.SerdeSyncInfo, error) {
+	var serdeQC *hs.SerdeQuorumCert
 	qc, qcPresent := si.QC()
-	serdeQC := hs.SerdeQuorumCert{}
 	if qcPresent {
 		var err error
-		serdeQC, err = SerializeQuorumCert(qc)
+		serdeQuorum, err := SerializeQuorumCert(qc)
 		if err != nil {
 			return hs.SerdeSyncInfo{}, xerrors.Errorf("error serializing QC: %v", err)
 		}
+		serdeQC = &serdeQuorum
 	}
+	var serdeTC *hs.SerdeTimeoutCert
+	
 	tc, tcPresent := si.TC()
-	serdeTC := hs.SerdeTimeoutCert{}
 	if tcPresent {
 		var err error
-		serdeTC, err = SerializeTimeoutCert(tc)
+		serdeTimeoutCert, err := SerializeTimeoutCert(tc)
 		if err != nil {
 			return hs.SerdeSyncInfo{}, xerrors.Errorf("error serializing TC: %v", err)
 		}
+		serdeTC = &serdeTimeoutCert
 	}
 	aqc, aqcPresent := si.AggQC()
 	var serdeAQC *hs.SerdeAggregateQC
@@ -90,7 +93,8 @@ func SerializeSyncInfo(si hs.SyncInfo) (hs.SerdeSyncInfo, error) {
 			return hs.SerdeSyncInfo{}, xerrors.Errorf("error serializing AQC: %v", err)
 		}
 	}
-	return hs.SerdeSyncInfo{Qc: serdeQC, Tc: serdeTC, Aqc: *serdeAQC}, nil
+
+	return hs.SerdeSyncInfo{Qc: serdeQC, Tc: serdeTC, Aqc: serdeAQC}, nil
 
 }
 
@@ -114,12 +118,15 @@ func SerializeTimeoutCert(tc hs.TimeoutCert) (hs.SerdeTimeoutCert, error) {
 
 }
 
-func SerializeBlock(block *hs.Block) (hs.SerdeBlock, error) {
+func SerializeBlock(block *hs.Block) (*hs.SerdeBlock, error) {
+	if block == nil {
+		return nil, nil
+	}
 	serdeQC, err := SerializeQuorumCert(block.QuorumCert())
 	if err != nil {
-		return hs.SerdeBlock{}, xerrors.Errorf("error serializing qc", err)
+		return nil, xerrors.Errorf("error serializing qc", err)
 	}
-	return hs.SerdeBlock{
+	return &hs.SerdeBlock{
 		Hash:     block.Hash(),
 		Parent:   block.Parent(),
 		Proposer: block.Proposer(),
@@ -171,14 +178,14 @@ func SerializeAQC(aqc *hs.AggregateQC) (*hs.SerdeAggregateQC, error) {
 
 ////////////////// Deserialize ////////////////////
 
-func DeserializeProposeMsg(msg hs.SerdeProposeMsg) (hs.ProposeMsg, error) {
+func DeserializeProposeMsg(msg hs.SerdeProposeMsg) hs.ProposeMsg {
 	block := DeserializeBlock(msg.Block)
 	aqc := DeserializeAQC(msg.AggregateQC)
 	return hs.ProposeMsg{
 		ID:          msg.ID,
 		Block:       block,
 		AggregateQC: aqc,
-	}, nil
+	}
 }
 
 func DeserializeVoteMsg(msg hs.SerdeVoteMsg) hs.VoteMsg {
@@ -212,12 +219,18 @@ func DeserializeNewViewMsg(msg hs.SerdeNewViewMsg) hs.NewViewMsg {
 }
 
 func DeserializeSyncInfo(si hs.SerdeSyncInfo) hs.SyncInfo {
-	qc := DeserializeQuorumCert(si.Qc)
-	tc := DeserializeTimeoutCert(si.Tc)
-	aqc := DeserializeAQC(&si.Aqc)
-	syncInfo := hs.NewSyncInfo().WithQC(qc).WithTC(tc)
+	syncInfo := hs.NewSyncInfo()
+	if si.Tc != nil {
+		tc := DeserializeTimeoutCert(*si.Tc)
+		syncInfo = syncInfo.WithTC(tc)
+	}
+	if si.Qc != nil {
+		qc := DeserializeQuorumCert(*si.Qc)
+		syncInfo = syncInfo.WithQC(qc)
+	}
+	aqc := DeserializeAQC(si.Aqc)
 	if aqc != nil {
-		syncInfo.WithAggQC(*aqc)
+		syncInfo = syncInfo.WithAggQC(*aqc)
 	}
 	return syncInfo
 }
@@ -232,7 +245,10 @@ func DeserializePartialCert(pc hs.SerdePartialCert) hs.PartialCert {
 	return hs.NewPartialCert(qs, pc.BlockHash)
 }
 
-func DeserializeBlock(block hs.SerdeBlock) *hs.Block {
+func DeserializeBlock(block *hs.SerdeBlock) *hs.Block {
+	if block == nil {
+		return nil
+	}
 	qc := DeserializeQuorumCert(block.Cert)
 	return hs.NewBlock(block.Parent, qc, block.Cmd, block.View, block.Proposer)
 }
