@@ -77,7 +77,9 @@ func Test_Serde_VoteMsg(t *testing.T) {
 
 	require.Equal(t, voteMsg.ID, deserdeVoteMsg.ID)
 	require.Equal(t, voteMsg.Deferred, deserdeVoteMsg.Deferred)
-	require.Equal(t, voteMsg.PartialCert, deserdeVoteMsg.PartialCert)
+	require.Equal(t, voteMsg.PartialCert.BlockHash(), deserdeVoteMsg.PartialCert.BlockHash())
+	require.Equal(t, voteMsg.PartialCert.Signer(), deserdeVoteMsg.PartialCert.Signer())
+	require.Equal(t, voteMsg.PartialCert.Signature().ToBytes(), deserdeVoteMsg.PartialCert.Signature().ToBytes())
 }
 
 
@@ -96,7 +98,7 @@ func Test_Serde_TimeoutMsg(t *testing.T) {
 	timeoutMsg := hs.TimeoutMsg{
 		ID:            hs.ID(3),
 		View:          hs.View(4),
-		SyncInfo:      hs.NewSyncInfo(),
+		SyncInfo:      hs.NewSyncInfo().WithQC(node.GetSyncHighQC()),
 		ViewSignature: sig,
 		MsgSignature:  sig2,
 	}
@@ -113,10 +115,10 @@ func Test_Serde_TimeoutMsg(t *testing.T) {
 	deserdeTimeoutMsg := serde.DeserializeTimeoutMsg(serdeTimeoutMsgRecover)
 
 	require.Equal(t, timeoutMsg.ID, deserdeTimeoutMsg.ID)
-	require.Equal(t, timeoutMsg.MsgSignature, deserdeTimeoutMsg.MsgSignature)
-	require.Equal(t, timeoutMsg.SyncInfo, deserdeTimeoutMsg.SyncInfo)
+	require.Equal(t, timeoutMsg.MsgSignature.ToBytes(), deserdeTimeoutMsg.MsgSignature.ToBytes())
+	require.Equal(t, timeoutMsg.SyncInfo.String(), deserdeTimeoutMsg.SyncInfo.String())
 	require.Equal(t, timeoutMsg.View, deserdeTimeoutMsg.View)
-	require.Equal(t, timeoutMsg.ViewSignature, deserdeTimeoutMsg.ViewSignature)
+	require.Equal(t, timeoutMsg.ViewSignature.ToBytes(), deserdeTimeoutMsg.ViewSignature.ToBytes())
 }
 
 

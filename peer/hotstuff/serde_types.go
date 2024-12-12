@@ -4,7 +4,7 @@ import "math/big"
 
 type SerdeProposeMsg struct {
 	ID          ID
-	Block       SerdeBlock
+	Block       *SerdeBlock
 	AggregateQC *SerdeAggregateQC
 }
 
@@ -17,8 +17,8 @@ type SerdeVoteMsg struct {
 type SerdeTimeoutMsg struct {
 	ID            ID
 	View          View
-	ViewSignature SerdeQuorumSignature
-	MsgSignature  SerdeQuorumSignature
+	ViewSignature *SerdeQuorumSignature
+	MsgSignature  *SerdeQuorumSignature
 	SyncInfo      SerdeSyncInfo
 }
 
@@ -34,7 +34,7 @@ type SerdeSignature struct {
 	Signer ID
 }
 type SerdeQuorumCert struct {
-	Signature SerdeQuorumSignature
+	Signature *SerdeQuorumSignature
 	View      View
 	Hash      Hash
 }
@@ -50,24 +50,24 @@ type SerdeBlock struct {
 
 type SerdeAggregateQC struct {
 	Qcs  map[ID]SerdeQuorumCert
-	Sig  SerdeQuorumSignature
+	Sig  *SerdeQuorumSignature
 	View View
 }
 
 type SerdePartialCert struct {
 	Signer    ID
-	Signature SerdeQuorumSignature
+	Signature *SerdeQuorumSignature
 	BlockHash Hash
 }
 
 type SerdeSyncInfo struct {
-	Qc  SerdeQuorumCert
-	Tc  SerdeTimeoutCert
-	Aqc SerdeAggregateQC
+	Qc  *SerdeQuorumCert
+	Tc  *SerdeTimeoutCert
+	Aqc *SerdeAggregateQC
 }
 
 type SerdeTimeoutCert struct {
-	Signature SerdeQuorumSignature
+	Signature *SerdeQuorumSignature
 	View      View
 }
 

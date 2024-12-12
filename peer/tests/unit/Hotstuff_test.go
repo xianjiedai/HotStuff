@@ -143,11 +143,9 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 	err = leader.Send(follower.GetAddr(), packet, 0)
 	require.NoError(t, err)
 	
-	time.Sleep(5 * time.Second)
+	time.Sleep(time.Second)
 
 	n1Outs := follower.GetOuts()
-
-	time.Sleep(time.Second)
 
 	// TODO: Currently no response since the follower fails handling the packet
 	require.Equal(t, 1, len(n1Outs))
