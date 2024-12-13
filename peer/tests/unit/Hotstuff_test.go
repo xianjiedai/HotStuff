@@ -56,6 +56,8 @@ func Test_Hotstuff_LeaderSendProposeMsg(t *testing.T) {
 	private := z.GetPrivate(t, rumor2.Rumors[0].Msg)
 	vote := z.GetHSVote(t, private.Msg)
 
+	// leader must send vote to next leader
+	require.Contains(t, private.Recipients, strconv.Itoa(leaderID + 1))
 	// leader must have voted for itself
 	require.Equal(t, vote.ID, hs.ID(leaderID))
 }
@@ -98,6 +100,7 @@ func Test_2Hotstuff_LeaderSendProposeMsg(t *testing.T) {
 	private := z.GetPrivate(t, rumor2.Rumors[0].Msg)
 	vote := z.GetHSVote(t, private.Msg)
 	require.Equal(t, vote.ID, hs.ID(0))
+	require.Contains(t, private.Recipients, strconv.Itoa(1))
 }
 
 func Test_Hotstuff_NonLeaderDoesntSendProposeMsg(t *testing.T) {
@@ -370,7 +373,6 @@ func Test_Hotstuff_LeaderAcceptVoteMsg(t *testing.T) {
 	// send second vote mesage from node1
 	sendVoteMsg(t, node1, 1, node1, 1, socket, block, 2)
 
-	
 	time.Sleep(time.Second)
 
 	// own view is advanced
@@ -445,7 +447,7 @@ func sendVoteMsg(t *testing.T, fromNode z.TestNode, fromId hs.ID, toNode z.TestN
 		Header: &header,
 		Msg:    &rumorTransport,
 	}
-	
+
 
 	err = socket.Send(toNode.GetAddr(), packet, 0)
 	require.NoError(t, err)
