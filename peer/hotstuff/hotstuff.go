@@ -18,7 +18,7 @@ type BlockChain interface {
 	LocalGet(Hash) (*Block, bool)
 
 	// get block (also from the network if needed)
-	Get(Hash) (*Block, bool)
+	// Get(Hash) (*Block, bool)
 
 	// Extends checks if the given block extends the branch of the target hash.
 	Extends(block, target *Block) bool
@@ -144,20 +144,12 @@ func (store *Store) LocalGet(hash Hash) (*Block, bool) {
 	block, ok := store.chain[hash]
 	return block, ok
 }
-func (store *Store) Get(hash Hash) (*Block, bool) {
-	block, ok := store.LocalGet(hash)
-	if ok {
-		return block, ok
-	}
-	time.Sleep(store.conf.NetworkDelay)
-	return store.LocalGet(hash)
-}
 
 func (store *Store) Extends(block, target *Block) bool {
 	current := block
 	ok := true
 	for ok && current.View() > target.View() {
-		current, ok = store.Get(current.Parent())
+		current, ok = store.LocalGet(current.Parent())
 	}
 	return ok && current.Hash() == target.Hash()
 }

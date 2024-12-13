@@ -59,7 +59,7 @@ func (n *node) LocalGet(hash hs.Hash) (*hs.Block, bool) {
 }
 
 func (n *node) GetBlock(hash hs.Hash) (*hs.Block, bool) {
-	return n.hotstuff.blockChain.Get(hash)
+	return n.hotstuff.blockChain.LocalGet(hash)
 }
 
 // Extends checks if the given block extends the branch of the target hash.
@@ -164,7 +164,7 @@ func (n *node) Propose(cert hs.SyncInfo) error {
 	qc, ok := cert.QC()
 	if ok {
 		// tell the acceptor that the previous proposal succeeded.
-		if _, ok := hot.blockChain.Get(qc.BlockHash()); !ok {
+		if _, ok := hot.blockChain.LocalGet(qc.BlockHash()); !ok {
 			hot.log.Error().Msgf("Could not find block for QC: %s", qc)
 		}
 	}
@@ -252,7 +252,7 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 		return xerrors.Errorf("OnPropose: Block not voted for")
 	}
 
-	if _, ok := hot.blockChain.Get(block.QuorumCert().BlockHash()); !ok {
+	if _, ok := hot.blockChain.LocalGet(block.QuorumCert().BlockHash()); !ok {
 		hot.log.Info().Msg("OnPropose: Failed to fetch qcBlock")
 	}
 
@@ -287,7 +287,7 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 	voteMsg := hs.VoteMsg{
 		ID:          hot.conf.ID,
 		PartialCert: pc,
-		Deferred:    false,
+		View:        block.View(),
 	}
 
 	serdeVoteMsg, err := serde.SerializeVoteMsg(voteMsg)
@@ -307,6 +307,17 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 	if err != nil {
 		return err
 	}
+
+	hot.Lock()
+	for _, v := range hot.synchronizer.voteBuffer[block.View()] {
+		err := n.HSOnVote(v)
+		if err != nil {
+			hot.Unlock()
+			return xerrors.Errorf("error voting: %v", err)
+		}
+	}
+	delete(hot.synchronizer.voteBuffer, block.View())
+	hot.Unlock()
 
 	return n.Broadcast(privTransport)
 }
@@ -330,7 +341,7 @@ func (hot *Hotstuff) commitInner(block *hs.Block) error {
 		return nil
 	}
 
-	if parent, ok := hot.blockChain.Get(block.Parent()); ok {
+	if parent, ok := hot.blockChain.LocalGet(block.Parent()); ok {
 		err := hot.commitInner(parent)
 		if err != nil {
 			return err
@@ -367,10 +378,16 @@ func (n *node) HSOnVote(vote hs.VoteMsg) error {
 	)
 
 	// if the block has not arrived at this point we will try to fetch it.
-	block, ok = hot.blockChain.Get(cert.BlockHash())
+	block, ok = hot.blockChain.LocalGet(cert.BlockHash())
 	if !ok {
-		hot.log.Debug().Msgf("Could not find block for vote: %.8s.", cert.BlockHash())
-		return xerrors.Errorf("Could not find block for vote: %.8s.", cert.BlockHash())
+
+		hot.Lock()
+		hot.synchronizer.voteBuffer[vote.View] = append(hot.synchronizer.voteBuffer[vote.View], vote)
+		hot.Unlock()
+
+		hot.log.Debug().Msgf("Could not find block for vote: %.8s. Adding it to vote buffer", cert.BlockHash())
+		return nil
+		// return xerrors.Errorf("Could not find block for vote: %.8s.", cert.BlockHash())
 	}
 
 	if block.View() <= hot.synchronizer.HighQC().View() {
@@ -480,7 +497,7 @@ func (hot *ChainedHotStuff) qcRef(qc hs.QuorumCert) (*hs.Block, bool) {
 	if (hs.Hash{}) == qc.BlockHash() {
 		return nil, false
 	}
-	return hot.blockChain.Get(qc.BlockHash())
+	return hot.blockChain.LocalGet(qc.BlockHash())
 }
 
 // CommitRule decides whether an ancestor of the block should be committed.
@@ -531,7 +548,7 @@ func (ch *ChainedHotStuff) VoteRule(proposal hs.ProposeMsg) bool {
 	if ch.useThreeChained {
 		block := proposal.Block
 
-		qcBlock, haveQCBlock := ch.blockChain.Get(block.QuorumCert().BlockHash())
+		qcBlock, haveQCBlock := ch.blockChain.LocalGet(block.QuorumCert().BlockHash())
 
 		safe := false
 		if haveQCBlock && qcBlock.View() > ch.bLock.View() {
@@ -549,7 +566,7 @@ func (ch *ChainedHotStuff) VoteRule(proposal hs.ProposeMsg) bool {
 		return safe
 	} else {
 		if proposal.AggregateQC != nil {
-			hqcBlock, ok := ch.blockChain.Get(proposal.Block.QuorumCert().BlockHash())
+			hqcBlock, ok := ch.blockChain.LocalGet(proposal.Block.QuorumCert().BlockHash())
 			return ok && ch.blockChain.Extends(proposal.Block, hqcBlock)
 		}
 		return proposal.Block.View() >= ch.synchronizer.View() &&

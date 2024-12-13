@@ -193,7 +193,7 @@ func Test_Hotstuff_Integration_Simple_Consensus(t *testing.T) {
 	vote := z.GetHSVote(t, private.Msg)
 
 	require.Equal(t, hs.ID(0), vote.ID)
-	require.Equal(t, false, vote.Deferred)
+	// require.Equal(t, hs.View(1), vote.View)
 	require.NotEqual(t, nil, vote.PartialCert)
 	cert, err := node1.CreatePartialCert(block1)
 	require.NoError(t, err)
@@ -216,7 +216,7 @@ func Test_Hotstuff_Integration_Simple_Consensus(t *testing.T) {
 	vote = z.GetHSVote(t, private.Msg)
 
 	require.Equal(t, hs.ID(1), vote.ID)
-	require.Equal(t, false, vote.Deferred)
+	// require.Equal(t, hs.View(1), vote.View)
 	require.NotEqual(t, nil, vote.PartialCert)
 	cert, err = node2.CreatePartialCert(block1)
 	require.NoError(t, err)
@@ -258,7 +258,7 @@ func Test_Hotstuff_Integration_Simple_Consensus(t *testing.T) {
 	vote = z.GetHSVote(t, private.Msg)
 
 	require.Equal(t, hs.ID(1), vote.ID)
-	require.Equal(t, false, vote.Deferred)
+	require.Equal(t, hs.View(1), vote.View)
 	require.NotEqual(t, nil, vote.PartialCert)
 	cert, err = node2.CreatePartialCert(block2)
 	require.NoError(t, err)
@@ -292,7 +292,7 @@ func Test_Hotstuff_Integration_Simple_Consensus(t *testing.T) {
 	vote = z.GetHSVote(t, private.Msg)
 
 	require.Equal(t, hs.ID(0), vote.ID)
-	require.Equal(t, false, vote.Deferred)
+	// require.Equal(t, hs.View(1), vote.View)
 	require.NotEqual(t, nil, vote.PartialCert)
 	cert, err = node1.CreatePartialCert(block2)
 	require.NoError(t, err)

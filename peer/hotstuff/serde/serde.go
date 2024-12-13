@@ -28,7 +28,7 @@ func SerializeVoteMsg(msg hs.VoteMsg) (hs.SerdeVoteMsg, error) {
 	return hs.SerdeVoteMsg{
 		ID:          msg.ID,
 		PartialCert: pc,
-		Deferred:    msg.Deferred,
+		View:        msg.View,
 	}, nil
 }
 
@@ -74,7 +74,7 @@ func SerializeSyncInfo(si hs.SyncInfo) (hs.SerdeSyncInfo, error) {
 		serdeQC = &serdeQuorum
 	}
 	var serdeTC *hs.SerdeTimeoutCert
-	
+
 	tc, tcPresent := si.TC()
 	if tcPresent {
 		var err error
@@ -193,7 +193,7 @@ func DeserializeVoteMsg(msg hs.SerdeVoteMsg) hs.VoteMsg {
 	return hs.VoteMsg{
 		ID:          msg.ID,
 		PartialCert: pc,
-		Deferred:    msg.Deferred,
+		View:        msg.View,
 	}
 }
 

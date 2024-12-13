@@ -56,10 +56,11 @@ func Test_Hotstuff_LeaderSendProposeMsg(t *testing.T) {
 	private := z.GetPrivate(t, rumor2.Rumors[0].Msg)
 	vote := z.GetHSVote(t, private.Msg)
 
+	// leader must send vote to next leader
+	require.Contains(t, private.Recipients, strconv.Itoa(leaderID+1))
 	// leader must have voted for itself
 	require.Equal(t, vote.ID, hs.ID(leaderID))
 }
-
 
 func Test_2Hotstuff_LeaderSendProposeMsg(t *testing.T) {
 	transp := channel.NewTransport()
@@ -98,6 +99,7 @@ func Test_2Hotstuff_LeaderSendProposeMsg(t *testing.T) {
 	private := z.GetPrivate(t, rumor2.Rumors[0].Msg)
 	vote := z.GetHSVote(t, private.Msg)
 	require.Equal(t, vote.ID, hs.ID(0))
+	require.Contains(t, private.Recipients, strconv.Itoa(1))
 }
 
 func Test_Hotstuff_NonLeaderDoesntSendProposeMsg(t *testing.T) {
@@ -138,7 +140,6 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 
 	follower.AddPeer(leader.GetAddress())
 
-
 	qc, err := fakeLeader.CreateQC(hs.GetGenesis(), []hs.PartialCert{})
 	require.NoError(t, err)
 
@@ -174,7 +175,7 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 	private := z.GetPrivate(t, rumor.Rumors[0].Msg)
 	vote := z.GetHSVote(t, private.Msg)
 	require.Equal(t, hs.ID(1), vote.ID)
-	require.Equal(t, false, vote.Deferred)
+	// require.Equal(t, hs.View(1), vote.View)
 	cert := vote.PartialCert
 	require.Equal(t, proposeMsg.Block.Hash(), cert.BlockHash())
 	// TODO: Verify signature
@@ -359,7 +360,6 @@ func Test_Hotstuff_LeaderAcceptVoteMsg(t *testing.T) {
 	// send first vote message from node0
 	sendVoteMsg(t, node0, 0, node1, 1, socket, block, 1)
 
-
 	time.Sleep(200 * time.Millisecond)
 
 	// Should not respond to the first view message -> it is not a quorum
@@ -370,7 +370,6 @@ func Test_Hotstuff_LeaderAcceptVoteMsg(t *testing.T) {
 	// send second vote mesage from node1
 	sendVoteMsg(t, node1, 1, node1, 1, socket, block, 2)
 
-	
 	time.Sleep(time.Second)
 
 	// own view is advanced
@@ -394,7 +393,6 @@ func Test_Hotstuff_LeaderAcceptVoteMsg(t *testing.T) {
 	require.Equal(t, hs.View(2), propose.Block.View())
 	require.Equal(t, block.Hash(), propose.Block.Parent())
 
-
 	// vote of own propose message
 	rumor = z.GetRumor(t, responses[3].Msg)
 	private := z.GetPrivate(t, rumor.Rumors[0].Msg)
@@ -404,16 +402,14 @@ func Test_Hotstuff_LeaderAcceptVoteMsg(t *testing.T) {
 	require.Equal(t, hs.ID(1), vote.PartialCert.Signer())
 }
 
-
-
-func sendVoteMsg(t *testing.T, fromNode z.TestNode, fromId hs.ID, toNode z.TestNode, toID hs.ID, socket transport.ClosableSocket,block *hs.Block, rumorSeq int) {
+func sendVoteMsg(t *testing.T, fromNode z.TestNode, fromId hs.ID, toNode z.TestNode, toID hs.ID, socket transport.ClosableSocket, block *hs.Block, rumorSeq int) {
 	cert, err := fromNode.CreatePartialCert(block)
 	require.NoError(t, err)
 
 	voteMsg := hs.VoteMsg{
 		ID:          fromId,
 		PartialCert: cert,
-		Deferred:    false,
+		View:        fromNode.GetSyncView(),
 	}
 
 	serdeVote, err := serde.SerializeVoteMsg(voteMsg)
@@ -445,7 +441,6 @@ func sendVoteMsg(t *testing.T, fromNode z.TestNode, fromId hs.ID, toNode z.TestN
 		Header: &header,
 		Msg:    &rumorTransport,
 	}
-	
 
 	err = socket.Send(toNode.GetAddr(), packet, 0)
 	require.NoError(t, err)

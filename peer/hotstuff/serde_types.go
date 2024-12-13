@@ -11,7 +11,7 @@ type SerdeProposeMsg struct {
 type SerdeVoteMsg struct {
 	ID          ID
 	PartialCert SerdePartialCert
-	Deferred    bool
+	View        View
 }
 
 type SerdeTimeoutMsg struct {
@@ -70,4 +70,3 @@ type SerdeTimeoutCert struct {
 	Signature *SerdeQuorumSignature
 	View      View
 }
-

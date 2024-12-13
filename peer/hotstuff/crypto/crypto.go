@@ -88,7 +88,7 @@ func (c crypto) CreateAggregateQC(view hs.View, timeouts []hs.TimeoutMsg) (aggQC
 
 // VerifyPartialCert verifies a single partial certificate.
 func (c crypto) VerifyPartialCert(cert hs.PartialCert) bool {
-	block, ok := c.blockChain.Get(cert.BlockHash())
+	block, ok := c.blockChain.LocalGet(cert.BlockHash())
 	if !ok {
 		return false
 	}
@@ -104,7 +104,7 @@ func (c crypto) VerifyQuorumCert(qc hs.QuorumCert) bool {
 	if qc.Signature().Participants().Len() < c.configuration.Quorum {
 		return false
 	}
-	block, ok := c.blockChain.Get(qc.BlockHash())
+	block, ok := c.blockChain.LocalGet(qc.BlockHash())
 	if !ok {
 		return false
 	}
