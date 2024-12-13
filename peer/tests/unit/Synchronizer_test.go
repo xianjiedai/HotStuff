@@ -119,10 +119,6 @@ func Test_HT_RemoteTimeout_Quorum(t *testing.T) {
 	require.Equal(t, hs.View(0), node1.Peer.GetHTStopVote())
 
 	//start timer and wait long enough (> view duration)
-	node0.Peer.StartSyncTimer()
-	node1.Peer.StartSyncTimer()
-	node2.Peer.StartSyncTimer()
-	node3.Peer.StartSyncTimer()
 	time.Sleep(time.Second * 8)
 
 	// after timeout:

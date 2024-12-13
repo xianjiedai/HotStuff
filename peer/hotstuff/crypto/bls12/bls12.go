@@ -205,14 +205,6 @@ func (bls *bls12Base) coreVerify(pubKey *PublicKey, message []byte, signature *b
 	return engine.Result().IsOne()
 }
 
-func (bls *bls12Base) popProve() *bls12.PointG2 {
-	pubKey := bls.privateKey().Public().(*PublicKey)
-	proof, err := bls.coreSign(pubKey.ToBytes(), domainPOP)
-	if err != nil {
-		bls.logger.Panic().Msgf("Failed to generate proof-of-possession: %v", err)
-	}
-	return proof
-}
 
 func (bls *bls12Base) popVerify(pubKey *PublicKey, proof *bls12.PointG2) bool {
 	return bls.coreVerify(pubKey, pubKey.ToBytes(), proof, domainPOP)

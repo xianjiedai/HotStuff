@@ -62,7 +62,7 @@ func Test_Hotstuff_LeaderSendProposeMsg(t *testing.T) {
 	require.Equal(t, vote.ID, hs.ID(leaderID))
 }
 
-func Test_2Hotstuff_LeaderSendProposeMsg(t *testing.T) {
+func Test_Hotstuff2_LeaderSendProposeMsg(t *testing.T) {
 	transp := channel.NewTransport()
 
 	hotstuffConf := z.NewHotstuffTemplate(t, 2)

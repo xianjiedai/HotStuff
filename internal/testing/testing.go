@@ -222,7 +222,7 @@ func NewHotstuffTemplate(t *testing.T, n int) []hs.Configuration {
 			UseTwoChain: false,
 
 			NetworkDelay: 100 * time.Microsecond,
-			ViewTimeout:  5 * time.Second,
+			ViewTimeout:  3 * time.Second,
 			MaxMessages:  0,
 		})
 	}

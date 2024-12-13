@@ -23,7 +23,7 @@ import (
 )
 
 var (
-	defaultLevel = zerolog.TraceLevel //zerolog.NoLevel
+	defaultLevel = zerolog.DebugLevel //zerolog.NoLevel
 
 	logout = zerolog.ConsoleWriter{
 		Out:        os.Stdout,
@@ -146,9 +146,8 @@ func (n *node) Start() error {
 	go func() { n.antiEntropyFunc() }()
 	go func() { n.heartbeatFunc() }()
 
-	n.SyncronizerStart()
-
-	return nil
+	
+	return n.SyncronizerStart()
 }
 
 func (n *node) Stop() error {

@@ -34,7 +34,7 @@ func (p SerdeProposeMsg) Name() string {
 
 // String implements types.Message.
 func (p SerdeProposeMsg) String() string {
-	return fmt.Sprintf("ID %d, %s, AggQC: %v", p.ID, &p.Block, p.AggregateQC != nil)
+	return fmt.Sprintf("ID %d, %s, AggQC: %v", p.ID, p.Block, p.AggregateQC != nil)
 }
 
 // HTML implements types.Message.
