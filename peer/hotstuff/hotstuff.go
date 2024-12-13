@@ -197,9 +197,7 @@ func (store *Store) GetCommittedBlocks() []Block {
 		committedBlocks[ind] = *currentBlock
 		currentBlock = store.chain[currentBlock.parent]
 	}
-	for hash := range store.committedBlocks {
-		committedBlocks = append(committedBlocks, *store.chain[hash])
-	}
+
 
 	return committedBlocks
 }

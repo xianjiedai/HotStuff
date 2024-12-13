@@ -281,7 +281,7 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 	hot.Lock()
 	hot.lastVote = block.View()
 	hot.Unlock()
-	
+
 	leaderID := hot.leaderRotation.GetLeader(block.View() + 1)
 
 	voteMsg := hs.VoteMsg{
@@ -342,10 +342,6 @@ func (hot *Hotstuff) commitInner(block *hs.Block) error {
 	}
 	hot.log.Debug().Msgf("EXEC: %v", block)
 	err := hot.blockChain.Commit(block)
-	if err != nil {
-		return err
-	}
-	err = hot.blockChain.Commit(block)
 	if err != nil {
 		return err
 	}
