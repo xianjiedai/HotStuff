@@ -308,11 +308,16 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 		return err
 	}
 
+	hot.Lock()
 	for _, v := range hot.synchronizer.voteBuffer[block.View()] {
-		n.HSOnVote(v)
+		err := n.HSOnVote(v)
+		if err != nil {
+			hot.Unlock()
+			return xerrors.Errorf("error voting: %v", err)
+		}
 	}
-
 	delete(hot.synchronizer.voteBuffer, block.View())
+	hot.Unlock()
 
 	return n.Broadcast(privTransport)
 }
@@ -375,7 +380,11 @@ func (n *node) HSOnVote(vote hs.VoteMsg) error {
 	// if the block has not arrived at this point we will try to fetch it.
 	block, ok = hot.blockChain.LocalGet(cert.BlockHash())
 	if !ok {
+
+		hot.Lock()
 		hot.synchronizer.voteBuffer[vote.View] = append(hot.synchronizer.voteBuffer[vote.View], vote)
+		hot.Unlock()
+
 		hot.log.Debug().Msgf("Could not find block for vote: %.8s. Adding it to vote buffer", cert.BlockHash())
 		return nil
 		// return xerrors.Errorf("Could not find block for vote: %.8s.", cert.BlockHash())
