@@ -61,7 +61,7 @@ func Test_Serde_VoteMsg(t *testing.T) {
 	voteMsg := hs.VoteMsg{
 		ID: hs.ID(3),
 		PartialCert: cert,
-		Deferred: false,
+		View: 1,
 	}
 	serdeVoteMsg, err := serde.SerializeVoteMsg(voteMsg)
 	require.NoError(t, err) // TODO: This one gives an error
@@ -76,7 +76,7 @@ func Test_Serde_VoteMsg(t *testing.T) {
 	deserdeVoteMsg := serde.DeserializeVoteMsg(serdeVoteMsgRecover)
 
 	require.Equal(t, voteMsg.ID, deserdeVoteMsg.ID)
-	require.Equal(t, voteMsg.Deferred, deserdeVoteMsg.Deferred)
+	require.Equal(t, voteMsg.View, deserdeVoteMsg.View)
 	require.Equal(t, voteMsg.PartialCert.BlockHash(), deserdeVoteMsg.PartialCert.BlockHash())
 	require.Equal(t, voteMsg.PartialCert.Signer(), deserdeVoteMsg.PartialCert.Signer())
 	require.Equal(t, voteMsg.PartialCert.Signature().ToBytes(), deserdeVoteMsg.PartialCert.Signature().ToBytes())
@@ -89,7 +89,7 @@ func Test_Serde_TimeoutMsg(t *testing.T) {
 	transp := channel.NewTransport()
 	hotstuffConf := z.NewHotstuffTemplate(t, 2)
 	node := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAutostart(false))
-	
+
 	sig, err := node.Peer.SignMsg(hs.View(4).ToBytes())
 	require.NoError(t, err)
 
@@ -102,7 +102,7 @@ func Test_Serde_TimeoutMsg(t *testing.T) {
 		ViewSignature: sig,
 		MsgSignature:  sig2,
 	}
-	
+
 	serdeTimeoutMsg, err := serde.SerializeTimeoutMsg(timeoutMsg)
 	require.NoError(t, err) //TODO there is an error
 	// json marshal, unmarshal
@@ -128,12 +128,12 @@ func Test_Serde_NewViewMsg(t *testing.T) {
 	transp := channel.NewTransport()
 	hotstuffConf := z.NewHotstuffTemplate(t, 2)
 	node := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAutostart(false))
-	
+
 	newViewMsp := hs.NewViewMsg{
 		ID:            hs.ID(3),
 		SyncInfo:      hs.NewSyncInfo().WithQC(node.GetSyncHighQC()).WithTC(node.GetSyncHighTC()),
 	}
-	
+
 	serdeNewViewMsg, err := serde.SerializeNewViewMsg(newViewMsp)
 	require.NoError(t, err) //TODO there is an error
 	// json marshal, unmarshal

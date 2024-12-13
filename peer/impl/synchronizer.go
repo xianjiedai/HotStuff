@@ -18,6 +18,7 @@ import (
 // Synchronizer synchronizes replicas to the same view.
 type Synchronizer struct {
 	blockChain hs.BlockChain
+	voteBuffer map[hs.View][]hs.VoteMsg
 	//consensus      hs.Consensus
 	crypto         modules.Crypto
 	leaderRotation modules.LeaderRotation
@@ -501,7 +502,7 @@ func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 // This method is meant to be used instead of the exported UpdateHighQC internally
 // in this package when the qc has already been verified.
 func (s *Synchronizer) updateHighQC(qc hs.QuorumCert) error {
-	newBlock, ok := s.blockChain.Get(qc.BlockHash())
+	newBlock, ok := s.blockChain.LocalGet(qc.BlockHash())
 	if !ok {
 		s.logger.Info().Msgf("updateHighQC: Could not find block referenced by new QC!")
 		return xerrors.Errorf("updateHighQC: Could not find block referenced by new QC!")

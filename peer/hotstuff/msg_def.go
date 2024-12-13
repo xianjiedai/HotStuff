@@ -11,9 +11,8 @@ type ProposeMsg struct {
 type VoteMsg struct {
 	ID          ID          // the ID of the replica who sent the message.
 	PartialCert PartialCert // The partial certificate.
-	Deferred    bool
+	View        View
 }
-
 
 // TimeoutMsg is broadcast whenever a replica has a local timeout.
 type TimeoutMsg struct {
@@ -23,7 +22,6 @@ type TimeoutMsg struct {
 	MsgSignature  QuorumSignature // A signature of the view, QC.BlockHash, and the replica ID
 	SyncInfo      SyncInfo        // The highest QC/TC known to the sender.
 }
-
 
 // NewViewMsg is sent to the leader whenever a replica decides to advance to the next view.
 // It contains the highest QC or TC known to the replica.
