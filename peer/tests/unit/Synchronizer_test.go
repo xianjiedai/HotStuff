@@ -95,9 +95,16 @@ func Test_HT_RemoteTimeout_Quorum(t *testing.T) {
 	hotstuffConf := z.NewHotstuffTemplate(t, nrNodes)
 	for i := 0; i < nrNodes; i++ {
 		nodes[i] =
-			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAutostart(true), z.WithContinueMongering(0))
+			z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAutostart(true), z.WithContinueMongering(0), z.WithHotstuffNetworkDelay(10*time.Second))
 		defer nodes[i].Stop()
 	}
+	/*
+		with autostart, node 0 will send a proposal msg (defined in SyncronizerStart()),
+		all nodes will send votes to node 1, the next leader, which will form a QC and advance to view 2.
+		Since the WithHotstuffNetworkDelay has set the interval of proposing to 10s,
+		the rest of nodes will never receive a proposal in this test,
+		which means they are still at view 1, with empty QC & TC
+	*/
 	node0 := nodes[0]
 	node1 := nodes[1]
 	node2 := nodes[2]
@@ -119,30 +126,31 @@ func Test_HT_RemoteTimeout_Quorum(t *testing.T) {
 	require.Equal(t, hs.View(0), node1.Peer.GetHTStopVote())
 
 	//start timer and wait long enough (> view duration)
-	node0.Peer.StartSyncTimer()
-	node1.Peer.StartSyncTimer()
-	node2.Peer.StartSyncTimer()
-	node3.Peer.StartSyncTimer()
 	time.Sleep(time.Second * 8)
 
 	// after timeout:
 	//1. ht.stopvote is increased
 	//becasue a quorum of TC formed at each node
-	//the next leader will receive new view msgs and start to propose
-	// the rest of replicas will receive the proposal
-	//and update stopvote in OnPropose()
-	require.Equal(t, currView+1, node0.Peer.GetHTStopVote())
+	//the next leader (node 1) will receive new view msgs and start to propose
+	//so node 1 will have view =2
+	// the rest of replicas will not receive the proposal
+	//so the rest of node still have view = 1
+	require.Equal(t, currView, node0.Peer.GetHTStopVote())
 	require.Equal(t, currView+1, node1.Peer.GetHTStopVote())
-	require.Equal(t, currView+1, node2.Peer.GetHTStopVote())
-	require.Equal(t, currView+1, node3.Peer.GetHTStopVote())
+	require.Equal(t, currView, node2.Peer.GetHTStopVote())
+	require.Equal(t, currView, node3.Peer.GetHTStopVote())
 
 	//2. broadcast hs.TimeoutMsg (send timeout msg to other known peers)
 	//3. sync timeout map is updated
 	// but deleted once TC formed
-	require.Equal(t, currView, node1.Peer.GetSyncHighTC().View())
-	require.Equal(t, currView, node0.Peer.GetSyncHighTC().View())
-	require.Equal(t, currView, node2.Peer.GetSyncHighTC().View())
-	require.Equal(t, currView, node3.Peer.GetSyncHighTC().View())
+	//4. what can be checked is that
+	// all nodes have advanced to view 2, either with a valid TC or QC
+	//(some nodes may get remote_timeout from node 1 first before receiving a quorum of TC)
+	//(some nodes may get a quorum of TC first before getting remote_timeout from node 1)
+	require.Equal(t, currView, max(node1.Peer.GetSyncHighTC().View()), node1.Peer.GetSyncHighQC().View())
+	require.Equal(t, currView, max(node0.Peer.GetSyncHighTC().View()), node0.Peer.GetSyncHighQC().View())
+	require.Equal(t, currView, max(node2.Peer.GetSyncHighTC().View()), node2.Peer.GetSyncHighQC().View())
+	require.Equal(t, currView, max(node3.Peer.GetSyncHighTC().View()), node3.Peer.GetSyncHighQC().View())
 }
 
 // Test_HT_LocalTimeout (Test 1): test when local timeout

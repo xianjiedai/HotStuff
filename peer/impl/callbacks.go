@@ -150,7 +150,7 @@ func RumorsMessageCallback(n *node) func(msg types.Message, pkt transport.Packet
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-		n.log.Info().Msgf("Rumor Callback")
+		//n.log.Info().Msgf("Rumor Callback")
 
 		rumorSource := pkt.Header.Source
 		forwardRumors := false

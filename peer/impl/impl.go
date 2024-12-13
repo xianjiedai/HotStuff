@@ -868,7 +868,7 @@ func (n *node) mainLoop() {
 		if pkt.Header.Destination == n.conf.Socket.GetAddress() {
 			err := n.conf.MessageRegistry.ProcessPacket(pkt)
 			if err != nil {
-				n.log.Warn().Msgf("%-15s: error processing message: %v", n.conf.Socket.GetAddress(), err)
+				n.log.Warn().Msgf("%-15s: error processing message: %v", n.conf.HotstuffConfiguration.ID, err)
 			}
 			continue
 		}

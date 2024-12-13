@@ -128,7 +128,8 @@ func (n *node) SyncronizerStart() error {
 		go func() {
 			err := n.Propose(s.SyncInfo())
 			if err != nil {
-				s.logger.Error().Msgf("Start(): Failed to Propose at initial of synchronizer: %v", err)
+				s.logger.Error().Msgf("HT ID %v is calling Start():"+
+					"Failed to Propose at initial of synchronizer: %v", n.conf.HotstuffConfiguration.ID, err)
 			}
 		}()
 	}
@@ -171,8 +172,8 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 	s := n.hotstuff.synchronizer
 	// ignore when an old timer triggers timeout locally
 	if viewLocal != s.View() {
-		s.logger.Debug().Msgf("OnLocalTimeout(): rejecting %d "+
-			"since current view (%d) is different", viewLocal, s.View())
+		s.logger.Debug().Msgf("HT ID %v is calling OnLocalTimeout(): rejecting %d "+
+			"since current view (%d) is different", n.conf.HotstuffConfiguration.ID, viewLocal, s.View())
 		return nil
 	}
 
@@ -180,8 +181,10 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 	s.mut.Lock()
 	if s.runLocalTimeOut {
 		s.mut.Unlock()
-		s.logger.Error().Msgf("Calling OnLocalTimeout again while OnLocalTimeout is running")
-		return xerrors.Errorf("Calling OnLocalTimeout again while OnLocalTimeout is running")
+		s.logger.Warn().Msgf("HT ID  %v is Calling OnLocalTimeout again "+
+			"while OnLocalTimeout is running", n.conf.HotstuffConfiguration.ID)
+		return xerrors.Errorf("HT ID %v is Calling OnLocalTimeout again "+
+			"while OnLocalTimeout is running", n.conf.HotstuffConfiguration.ID)
 	}
 	s.runLocalTimeOut = true
 	s.mut.Unlock()
@@ -193,7 +196,7 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 	}()
 
 	// On local timeout: start next timer immediately
-	s.logger.Debug().Msgf("OnLocalTimeout: %v in view %v", n.conf.Socket.GetAddress(), viewLocal)
+	s.logger.Debug().Msgf("HT ID %v is calling OnLocalTimeout: in view %v", n.conf.HotstuffConfiguration.ID, viewLocal)
 	n.HSstartTimeoutTimer()
 	view := s.View()
 
@@ -201,8 +204,8 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 	s.mut.Lock()
 	lastTO := s.lastTimeout
 	if lastTO != nil && lastTO.View == view {
-		s.logger.Debug().Msgf("OnLocalTimeout: previous timeout msg n"+
-			"ot sent yet %v in view %v", n.conf.Socket.GetAddress(), viewLocal)
+		s.logger.Debug().Msgf("HT ID %v is calling OnLocalTimeout: previous timeout msg n"+
+			"ot sent yet in view %v", n.conf.HotstuffConfiguration.ID, viewLocal)
 
 		serdeToMsg, err := serde.SerializeTimeoutMsg(*lastTO)
 		if err != nil {
@@ -216,7 +219,7 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 		go func() {
 			err := n.Broadcast(transpTimeout)
 			if err != nil {
-				s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
+				s.logger.Warn().Msgf("HT ID %v Error in broadcasting timeout message: %v", n.conf.HotstuffConfiguration.ID, err)
 			}
 		}()
 		return nil
@@ -228,8 +231,8 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 
 	sig, err := s.crypto.Sign(view.ToBytes())
 	if err != nil {
-		s.logger.Warn().Msgf("Failed to sign view: %v", err)
-		return xerrors.Errorf("Failed to sign view: %v", err)
+		s.logger.Warn().Msgf("HT ID %v Failed to sign view: %v", n.conf.HotstuffConfiguration.ID, err)
+		return xerrors.Errorf("HT ID %v Failed to sign view: %v", n.conf.HotstuffConfiguration.ID, err)
 	}
 	timeoutMsg := hs.TimeoutMsg{
 		ID:            n.hotstuff.conf.ID,
@@ -242,8 +245,8 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 		// generate a second signature that will become part of the aggregateQC
 		sig, err := s.crypto.Sign(timeoutMsg.ToBytes())
 		if err != nil {
-			s.logger.Warn().Msgf("Failed to sign timeout message: %v", err)
-			return xerrors.Errorf("Failed to sign timeout message: %v", err)
+			s.logger.Warn().Msgf("HT ID %v Failed to sign timeout message: %v", n.conf.HotstuffConfiguration.ID, err)
+			return xerrors.Errorf("HT ID %v Failed to sign timeout message: %v", n.conf.HotstuffConfiguration.ID, err)
 		}
 		timeoutMsg.MsgSignature = sig
 	}
@@ -267,7 +270,7 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 	go func() {
 		err := n.Broadcast(transpTimeout)
 		if err != nil {
-			s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
+			s.logger.Warn().Msgf("HT ID %v has Error in broadcasting timeout message: %v", n.conf.HotstuffConfiguration.ID, err)
 		}
 	}()
 	//since broadcast will process the pkg locally, we can neglect
@@ -298,7 +301,7 @@ func (n *node) HSOnRemoteTimeout(timeout hs.TimeoutMsg) error {
 	if !verifier.Verify(timeout.ViewSignature, timeout.View.ToBytes()) {
 		return xerrors.Errorf("Signature verification failed")
 	}
-	s.logger.Debug().Msgf("OnRemoteTimeout of %v : %v", n.conf.Socket.GetAddress(), timeout)
+	s.logger.Debug().Msgf("HT ID %v is calling OnRemoteTimeout: %v", n.conf.HotstuffConfiguration.ID, timeout)
 
 	/*
 		A. timeout from myself:
@@ -341,8 +344,10 @@ func (n *node) HSOnRemoteTimeout(timeout hs.TimeoutMsg) error {
 
 	tc, err := s.crypto.CreateTimeoutCert(timeout.View, timeoutList)
 	if err != nil {
-		s.logger.Debug().Msgf("Failed to create timeout certificate: %v", err)
-		return xerrors.Errorf("Failed to create timeout certificate: %v", err)
+		s.logger.Debug().Msgf("HT ID %v is calling CreateTimeoutCert(): "+
+			"Failed to create TimeoutCert: %v", n.conf.HotstuffConfiguration.ID, err)
+		return xerrors.Errorf("HT ID %v is calling CreateTimeoutCert(): "+
+			"Failed to create TimeoutCert: %v", n.conf.HotstuffConfiguration.ID, err)
 	}
 
 	si := s.SyncInfo().WithTC(tc)
@@ -350,7 +355,8 @@ func (n *node) HSOnRemoteTimeout(timeout hs.TimeoutMsg) error {
 	if n.hotstuff.conf.UseTwoChain {
 		aggQC, err := s.crypto.CreateAggregateQC(currView, timeoutList)
 		if err != nil {
-			s.logger.Debug().Msgf("Failed to create aggregateQC: %v", err)
+			s.logger.Debug().Msgf("HT ID %v is calling CreateAggregateQC(): "+
+				"Failed to create aggregateQC: %v", n.conf.HotstuffConfiguration.ID, err)
 		} else {
 			si = si.WithAggQC(aggQC)
 		}
@@ -382,8 +388,10 @@ func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 	// check for a TC
 	if tc, ok := syncInfo.TC(); ok {
 		if !s.crypto.VerifyTimeoutCert(tc) {
-			s.logger.Info().Msgf("Timeout Certificate could not be verified!")
-			return xerrors.Errorf("Timeout Certificate could not be verified!")
+			s.logger.Info().Msgf("HT ID %v is calling VerifyTimeoutCert(): "+
+				"could not be verified", n.conf.HotstuffConfiguration.ID)
+			return xerrors.Errorf("HT ID %v is calling VerifyTimeoutCert(): "+
+				"could not be verified", n.conf.HotstuffConfiguration.ID)
 		}
 		s.updateHighTC(tc)
 		v = tc.View()
@@ -400,8 +408,10 @@ func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 	if aggQC, haveQC = syncInfo.AggQC(); haveQC && n.hotstuff.conf.UseTwoChain {
 		highQC, ok := s.crypto.VerifyAggregateQC(aggQC)
 		if !ok {
-			s.logger.Info().Msgf("Aggregated Quorum Certificate could not be verified")
-			return xerrors.Errorf("Aggregated Quorum Certificate could not be verified")
+			s.logger.Info().Msgf("HT ID %v is calling VerifyAggregateQC(): "+
+				"could not be verified", n.conf.HotstuffConfiguration.ID)
+			return xerrors.Errorf("HT ID %v is calling VerifyAggregateQC(): "+
+				"could not be verified", n.conf.HotstuffConfiguration.ID)
 		}
 		if aggQC.View() >= v {
 			v = aggQC.View()
@@ -412,8 +422,10 @@ func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 		qc = highQC
 	} else if qc, haveQC = syncInfo.QC(); haveQC {
 		if !s.crypto.VerifyQuorumCert(qc) {
-			s.logger.Info().Msgf("Quorum Certificate could not be verified!")
-			return xerrors.Errorf("Quorum Certificate could not be verified!")
+			s.logger.Info().Msgf("HT ID %v is calling VerifyQuorumCert(): "+
+				"could not be verified", n.conf.HotstuffConfiguration.ID)
+			return xerrors.Errorf("HT ID %v is calling VerifyQuorumCert(): "+
+				"could not be verified", n.conf.HotstuffConfiguration.ID)
 		}
 	}
 
@@ -422,6 +434,7 @@ func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 		if err != nil {
 			return err
 		}
+
 		// if there is both a TC and a QC, we use the QC if its view is greater or equal to the TC.
 		if qc.View() >= v {
 			v = qc.View()
@@ -448,11 +461,10 @@ func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 
 	n.HSstartTimeoutTimer()
 
-	s.logger.Debug().Msgf("advanced to view %d", newView)
+	s.logger.Debug().Msgf("HT ID %v has advanced to view %d", n.conf.HotstuffConfiguration.ID, newView)
 
 	// TODO XI: start new View and timeout (DONE)
 	s.logger.Debug().Msgf("I need to use this variable to get rid of the linter %t", timeout)
-	// ViewChangeEvent is used to calculate metric: numView++; numTimeout ++ if timeout
 
 	leader := s.leaderRotation.GetLeader(newView)
 	if leader == n.hotstuff.conf.ID {
@@ -461,7 +473,7 @@ func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 			time.Sleep(n.hotstuff.conf.NetworkDelay)
 			err := n.Propose(s.SyncInfo())
 			if err != nil {
-				s.logger.Warn().Msgf("Error in node %v broadcasting Propose message: %v", n.conf.HotstuffConfiguration.ID, err)
+				s.logger.Warn().Msgf("HT ID %v is calling Propose: Error in broadcasting Propose message: %v", n.conf.HotstuffConfiguration.ID, err)
 			}
 		}()
 		return nil
@@ -483,13 +495,13 @@ func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 		}
 		transpPriv, err := n.conf.MessageRegistry.MarshalMessage(&privMsg)
 		if err != nil {
-			s.logger.Error().Msgf("Error in broadcasting private NewViewMsg message: %v", err)
+			s.logger.Error().Msgf("HT ID %v: Error in broadcasting private NewViewMsg message: %v", n.conf.HotstuffConfiguration.ID, err)
 			return err
 		}
 		go func() {
 			err := n.Broadcast(transpPriv)
 			if err != nil {
-				s.logger.Warn().Msgf("Error in broadcasting timeout message: %v", err)
+				s.logger.Warn().Msgf("HT ID %v: Error in broadcasting timeout message: %v", n.conf.HotstuffConfiguration.ID, err)
 			}
 		}()
 		return nil
