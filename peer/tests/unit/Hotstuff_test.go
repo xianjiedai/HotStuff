@@ -180,8 +180,8 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 	// TODO: Verify signature
 	require.Equal(t, hs.ID(1), cert.Signer())
 
-	// view increased by one
-	require.Equal(t, hs.View(2), follower.GetSyncView())
+	// view is still at one since the follower did not receive a quorum
+	require.Equal(t, hs.View(1), follower.GetSyncView())
 }
 
 func Test_Hotstuff_FollowerIgnoreProposalWithWrongSig(t *testing.T) {
@@ -348,61 +348,107 @@ func Test_Hotstuff_LeaderAcceptVoteMsg(t *testing.T) {
 	node1.Start()
 	defer node1.Stop()
 
+	qc, err := node0.CreateQC(hs.GetGenesis(), []hs.PartialCert{})
+	require.NoError(t, err)
+
+	block := hs.NewBlock(hs.GetGenesis().Hash(), qc, "TEST_CMD", hs.View(1), hs.ID(0))
+
+	// insert the block already inside node1 to work with it
+	node1.InsertBlock(block)
+
+	// send first vote message from node0
+	sendVoteMsg(t, node0, 0, node1, 1, socket, block, 1)
+
+
+	time.Sleep(200 * time.Millisecond)
+
+	// Should not respond to the first view message -> it is not a quorum
+	responses := node1.GetOuts()
+	require.Equal(t, 1, len(responses))
+	z.GetAck(t, responses[0].Msg)
+
+	// send second vote mesage from node1
+	sendVoteMsg(t, node1, 1, node1, 1, socket, block, 2)
+
+	
 	time.Sleep(time.Second)
 
-	n1Outs := node0.GetOuts()
-	rumor := z.GetRumor(t, n1Outs[0].Msg)
-	propose := z.GetHSPropose(t, rumor.Rumors[0].Msg)
-	block := propose.Block
+	// own view is advanced
+	require.Equal(t, hs.View(2), node1.GetSyncView())
 
-	cert, err := node0.CreatePartialCert(block)
+	responses = node1.GetOuts()
+	require.Equal(t, 4, len(responses))
+
+	// ack for first vote message
+	z.GetAck(t, responses[0].Msg)
+
+	// ack for seond vote message
+	z.GetAck(t, responses[1].Msg)
+
+	// propose of next view
+	rumor := z.GetRumor(t, responses[2].Msg)
+	propose := z.GetHSPropose(t, rumor.Rumors[0].Msg)
+
+	require.Equal(t, hs.ID(1), propose.ID)
+	require.Equal(t, hs.ID(1), propose.Block.Proposer())
+	require.Equal(t, hs.View(2), propose.Block.View())
+	require.Equal(t, block.Hash(), propose.Block.Parent())
+
+
+	// vote of own propose message
+	rumor = z.GetRumor(t, responses[3].Msg)
+	private := z.GetPrivate(t, rumor.Rumors[0].Msg)
+	vote := z.GetHSVote(t, private.Msg)
+
+	require.Equal(t, hs.ID(1), vote.ID)
+	require.Equal(t, hs.ID(1), vote.PartialCert.Signer())
+}
+
+
+
+func sendVoteMsg(t *testing.T, fromNode z.TestNode, fromId hs.ID, toNode z.TestNode, toID hs.ID, socket transport.ClosableSocket,block *hs.Block, rumorSeq int) {
+	cert, err := fromNode.CreatePartialCert(block)
 	require.NoError(t, err)
 
 	voteMsg := hs.VoteMsg{
-		ID:          hs.ID(1),
+		ID:          fromId,
 		PartialCert: cert,
 		Deferred:    false,
 	}
 
 	serdeVote, err := serde.SerializeVoteMsg(voteMsg)
 	require.NoError(t, err)
-	voteTransport, err := node0.GetRegistry().MarshalMessage(&serdeVote)
+	voteTransport, err := fromNode.GetRegistry().MarshalMessage(&serdeVote)
 	require.NoError(t, err)
 
+	// send the vote message privatly
 	privMsg := types.PrivateMessage{
-		Recipients: map[string]struct{}{strconv.FormatUint(uint64(1), 10): {}},
+		Recipients: map[string]struct{}{strconv.FormatUint(uint64(toID), 10): {}},
 		Msg:        &voteTransport,
 	}
-	privTransport, err := node0.GetRegistry().MarshalMessage(&privMsg)
+	privTransport, err := fromNode.GetRegistry().MarshalMessage(&privMsg)
 	require.NoError(t, err)
 
 	rumorMsg := types.RumorsMessage{
 		Rumors: []types.Rumor{{
 			Origin:   socket.GetAddress(),
-			Sequence: 1,
+			Sequence: uint(rumorSeq),
 			Msg:      &privTransport,
 		}},
 	}
-	rumorTransport, err := node0.GetRegistry().MarshalMessage(&rumorMsg)
+	rumorTransport, err := fromNode.GetRegistry().MarshalMessage(&rumorMsg)
 	require.NoError(t, err)
 
-	header := transport.NewHeader(socket.GetAddress(), socket.GetAddress(), node1.GetAddr())
+	header := transport.NewHeader(socket.GetAddress(), socket.GetAddress(), toNode.GetAddr())
 
 	packet := transport.Packet{
 		Header: &header,
 		Msg:    &rumorTransport,
 	}
+	
 
-	err = socket.Send(node1.GetAddr(), packet, 0)
+	err = socket.Send(toNode.GetAddr(), packet, 0)
 	require.NoError(t, err)
-
-	// insert the block already inside node1 to work with it
-	node1.InsertBlock(block)
-
-	time.Sleep(time.Second)
-
-	//TODO Check response
-
 }
 
 /*

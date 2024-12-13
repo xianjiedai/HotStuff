@@ -242,6 +242,11 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 		return xerrors.Errorf("OnPropose: block was not proposed by the expected leader")
 	}
 
+	if block.Proposer() != hot.leaderRotation.GetLeader(block.View()) {
+		hot.log.Info().Msg("OnPropose: block was not created by the expected leader")
+		return xerrors.Errorf("OnPropose: block was not created by the expected leader")
+	}
+
 	if !hot.chainedHS.VoteRule(proposal) {
 		hot.log.Info().Msg("OnPropose: Block not voted for")
 		return xerrors.Errorf("OnPropose: Block not voted for")
@@ -276,7 +281,7 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 	hot.Lock()
 	hot.lastVote = block.View()
 	hot.Unlock()
-	// TODO fabrice: register handler for vote responses
+	
 	leaderID := hot.leaderRotation.GetLeader(block.View() + 1)
 
 	voteMsg := hs.VoteMsg{

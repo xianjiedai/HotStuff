@@ -114,12 +114,9 @@ func PrivateMessageCallback(n *node) func(msg types.Message, pkt transport.Packe
 
 		_, isRecipient := privateMsg.Recipients[n.conf.Socket.GetAddress()]
 
-		hsID := strconv.Itoa(int(n.conf.HotstuffConfiguration.ID))
-		_, isHSRecipient := privateMsg.Recipients[hsID]
-		isRecipient = isRecipient || isHSRecipient
-
-		if n.conf.HotstuffConfiguration.Replicas == nil {
-			_, isCorrectHSID := privateMsg.Recipients[string(n.conf.HotstuffConfiguration.ID)]
+		if n.conf.HotstuffConfiguration.Replicas != nil {
+			hsID := strconv.Itoa(int(n.conf.HotstuffConfiguration.ID))
+			_, isCorrectHSID := privateMsg.Recipients[hsID]
 			isRecipient = isRecipient || isCorrectHSID
 		}
 
