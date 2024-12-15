@@ -146,7 +146,6 @@ func (n *node) Start() error {
 	go func() { n.antiEntropyFunc() }()
 	go func() { n.heartbeatFunc() }()
 
-	
 	return n.SyncronizerStart()
 }
 

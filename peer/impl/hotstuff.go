@@ -31,7 +31,7 @@ type Hotstuff struct {
 	sync.Mutex
 	startedCommands int
 	waitingCommands map[hs.Command]struct{}
-	lastVote        hs.View
+	//lastVote        hs.View
 
 	bExec         *hs.Block
 	verifiedVotes map[hs.Hash][]hs.PartialCert // verified votes that could become a QC
@@ -94,7 +94,7 @@ func hotstuffNew(node *node) *Hotstuff {
 		synchronizer:    synchronizer,
 		verifiedVotes:   make(map[hs.Hash][]hs.PartialCert),
 		bExec:           hs.GetGenesis(),
-		lastVote:        0,
+		//lastVote:        0,
 		startedCommands: 0,
 	}
 }
@@ -131,23 +131,23 @@ func (hot *Hotstuff) CommittedBlock() *hs.Block {
 	return hot.bExec
 }
 
-// StopVoting ensures that no voting happens in a view earlier than `view`.
-func (hot *Hotstuff) StopVoting(view hs.View) {
-	hot.Lock()
-	defer hot.Unlock()
-	hot.stopVotingInternal(view)
-}
-func (hot *Hotstuff) stopVotingInternal(view hs.View) {
-	if hot.lastVote < view {
-		hot.lastVote = view
-	}
-}
+//// StopVoting ensures that no voting happens in a view earlier than `view`.
+//func (hot *Hotstuff) StopVoting(view hs.View) {
+//	hot.Lock()
+//	defer hot.Unlock()
+//	hot.stopVotingInternal(view)
+//}
+//func (hot *Hotstuff) stopVotingInternal(view hs.View) {
+//	if hot.synchronizer.lastVoteHS < view {
+//		hot.synchronizer.lastVoteHS = view
+//	}
+//}
 
 // getStopVoting ensures that no voting happens in a view earlier than `view`.
 func (hot *Hotstuff) getStopVoting() hs.View {
-	hot.Lock()
-	defer hot.Unlock()
-	return hot.lastVote
+	hot.synchronizer.mut.Lock()
+	defer hot.synchronizer.mut.Unlock()
+	return hot.synchronizer.lastVoteHS
 }
 
 // Propose creates a new proposal.
@@ -264,20 +264,25 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 		return err
 	}
 
-	hot.log.Debug().Msgf("OnPropose: %d advanced view", n.hotstuff.conf.ID)
+	//hot.log.Debug().Msgf("OnPropose: %d advanced view", n.hotstuff.conf.ID)
 
-	if block.View() <= hot.lastVote {
+	// XJ
+	hot.synchronizer.mut.Lock()
+	if block.View() <= hot.synchronizer.lastVoteHS {
 		hot.log.Info().Msg("OnPropose: block view too old")
+		hot.synchronizer.mut.Unlock()
 		return xerrors.Errorf("OnPropose: block view too old")
 	}
 
 	pc, err := hot.crypto.CreatePartialCert(block)
 	if err != nil {
 		hot.log.Error().Msgf("OnPropose: failed to sign block: %s", err.Error())
+		hot.synchronizer.mut.Unlock()
 		return err
 	}
 
-	hot.lastVote = block.View()
+	hot.synchronizer.lastVoteHS = block.View()
+	hot.synchronizer.mut.Unlock()
 
 	leaderID := hot.leaderRotation.GetLeader(block.View() + 1)
 
@@ -436,6 +441,7 @@ func (n *node) hsVerifyCert(cert hs.PartialCert, block *hs.Block) error {
 	}
 
 	delete(hot.verifiedVotes, cert.BlockHash())
+	hot.log.Debug().Msgf("HT ID: %d in hsVerifyCert has created a QC: %v", n.hotstuff.conf.ID, qc)
 
 	return n.HSOnNewView(hs.NewViewMsg{ID: hot.conf.ID, SyncInfo: hs.NewSyncInfo().WithQC(qc)})
 }
