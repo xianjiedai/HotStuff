@@ -62,7 +62,7 @@ func (n *node) StartSyncTimer() {
 }
 
 func (n *node) GetHTStopVote() hs.View {
-	return n.hotstuff.getStopVoting()
+	return n.hotstuff.synchronizer.GetStopVoting()
 }
 
 func (n *node) CheckSyncTimeoutMap(v hs.View, id hs.ID) bool {

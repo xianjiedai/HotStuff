@@ -176,13 +176,8 @@ func (n *node) Unicast(dest string, msg transport.Message) error {
 
 func (n *node) Broadcast(msg transport.Message) error {
 	origin := n.conf.Socket.GetAddress()
-	seq := n.rumorStorage.getVal(origin) + 1
+	rumor := n.rumorStorage.createOwnRumor(origin, msg)
 
-	rumor := types.Rumor{
-		Origin:   origin,
-		Sequence: seq,
-		Msg:      &msg,
-	}
 	rumorMsg := types.RumorsMessage{Rumors: []types.Rumor{rumor}}
 	rumorTransport, errMarshal := n.conf.MessageRegistry.MarshalMessage(&rumorMsg)
 	if errMarshal != nil {
@@ -193,7 +188,8 @@ func (n *node) Broadcast(msg transport.Message) error {
 	pkt := transport.Packet{Header: &header, Msg: &rumorTransport}
 	go sendRumorsToRandomAndWaitForAck(n, pkt)
 
-	errPkt := n.conf.MessageRegistry.ProcessPacket(pkt)
+	localPkt := transport.Packet{Header: &header, Msg: &msg}
+	errPkt := n.conf.MessageRegistry.ProcessPacket(localPkt)
 	if errPkt != nil {
 		return xerrors.Errorf("error processing new rumor: %v", errPkt)
 	}
@@ -857,6 +853,7 @@ func (n *node) mainLoop() {
 	for !n.getStopRequested() {
 		pkt, err := n.conf.Socket.Recv(timeout)
 		if errors.Is(err, transport.TimeoutError(timeout)) {
+			n.log.Debug().Msgf("%d timeout when receiving new packages", n.conf.HotstuffConfiguration.ID)
 			continue
 		}
 		if err != nil {
@@ -864,9 +861,10 @@ func (n *node) mainLoop() {
 			continue
 		}
 		if pkt.Header.Destination == n.conf.Socket.GetAddress() {
+			// n.log.Debug().Msgf("%d got new msg:%v", n.hotstuff.conf.ID, pkt.Msg)
 			err := n.conf.MessageRegistry.ProcessPacket(pkt)
 			if err != nil {
-				n.log.Warn().Msgf("%-15s: error processing message: %v", n.conf.HotstuffConfiguration.ID, err)
+				n.log.Warn().Msgf("%d: error processing message: %v", n.conf.HotstuffConfiguration.ID, err)
 			}
 			continue
 		}

@@ -86,7 +86,6 @@ func Test_HT_RemoteTimeout_LessQuorum(t *testing.T) {
 	require.Equal(t, true, node0.Peer.CheckSyncTimeoutMap(currView, node0.Peer.GetHTID()))
 }
 
-// TODO XJ: marshal interface error (failed)
 // Test_HT_RemoteTimeout_Quorum (Test 2.2): test when remote timeout (larger or equal to quorum)
 func Test_HT_RemoteTimeout_Quorum(t *testing.T) {
 	transp := channel.NewTransport()

@@ -43,7 +43,6 @@ type HotstuffConsensus interface {
 	// Extends checks if the given block extends the branch of the target hash.
 	Extends(block, target *Block) bool
 
-
 	GetBlockChain() map[Hash]*Block
 	GetCommittedBlocks() []Block
 	GetMeanLatency() time.Duration
@@ -83,17 +82,6 @@ type Configuration struct {
 	MaxMessages int
 }
 
-type Consensus interface {
-	// StopVoting ensures that no voting happens in a view earlier than `view`.
-	StopVoting(view View)
-	// Propose starts a new proposal. The command is fetched from the command queue.
-	Propose(cert SyncInfo) error
-	// CommittedBlock returns the most recently committed block.
-	CommittedBlock() *Block
-	// ChainLength returns the number of blocks that need to be chained together in order to commit.
-	ChainLength() int
-}
-
 // ----------------------------------------- BLOCKCHAIN ---------------------------------------------------
 
 var genesisBlock = NewBlock(Hash{}, QuorumCert{}, "", 0, 0)
@@ -109,9 +97,9 @@ const LastBlockKey = "0000000000000000000000000000000000000000000000000000000000
 
 type Store struct {
 	sync.RWMutex
-	conf  Configuration
+	conf         Configuration
 	lastCommited *Block
-	chain map[Hash]*Block
+	chain        map[Hash]*Block
 	// Contains in value the timestamps of uncomitted block at point of chain entry.
 	uncommittedBlocks map[Hash]time.Time
 	// Contains in value duration for committed blocks between chain entry and block commit.
@@ -121,7 +109,7 @@ type Store struct {
 func NewHSStore(conf Configuration) BlockChain {
 	return &Store{
 		conf:              conf,
-		lastCommited: 	   nil,
+		lastCommited:      nil,
 		chain:             make(map[Hash]*Block),
 		uncommittedBlocks: make(map[Hash]time.Time),
 		committedBlocks:   make(map[Hash]time.Duration),
@@ -164,7 +152,6 @@ func (store *Store) Commit(block *Block) error {
 	return nil
 }
 
-
 func (store *Store) GetBlockChain() map[Hash]*Block {
 	store.Lock()
 	defer store.Unlock()
@@ -183,11 +170,10 @@ func (store *Store) GetCommittedBlocks() []Block {
 
 	committedBlocks := make([]Block, len(store.committedBlocks))
 	currentBlock := store.lastCommited
-	for ind := len(store.committedBlocks) - 1; ind >= 0 && currentBlock != nil;ind --{
+	for ind := len(store.committedBlocks) - 1; ind >= 0 && currentBlock != nil; ind-- {
 		committedBlocks[ind] = *currentBlock
 		currentBlock = store.chain[currentBlock.QuorumCert().hash]
 	}
-
 
 	return committedBlocks
 }

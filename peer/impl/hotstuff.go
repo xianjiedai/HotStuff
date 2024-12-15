@@ -31,7 +31,6 @@ type Hotstuff struct {
 	sync.Mutex
 	startedCommands int
 	waitingCommands map[hs.Command]struct{}
-	//lastVote        hs.View
 
 	bExec         *hs.Block
 	verifiedVotes map[hs.Hash][]hs.PartialCert // verified votes that could become a QC
@@ -94,7 +93,6 @@ func hotstuffNew(node *node) *Hotstuff {
 		synchronizer:    synchronizer,
 		verifiedVotes:   make(map[hs.Hash][]hs.PartialCert),
 		bExec:           hs.GetGenesis(),
-		//lastVote:        0,
 		startedCommands: 0,
 	}
 }
@@ -107,9 +105,6 @@ func (h *Hotstuff) hotstuffInit() {
 }
 
 func (hs *Hotstuff) getNextCommand() (hs.Command, bool) {
-	// start by waiting the network delay to limit throughput
-	time.Sleep(hs.conf.NetworkDelay)
-
 	if hs.conf.MaxMessages != 0 && hs.startedCommands >= hs.conf.MaxMessages {
 		return "", false
 	}
@@ -131,28 +126,12 @@ func (hot *Hotstuff) CommittedBlock() *hs.Block {
 	return hot.bExec
 }
 
-//// StopVoting ensures that no voting happens in a view earlier than `view`.
-//func (hot *Hotstuff) StopVoting(view hs.View) {
-//	hot.Lock()
-//	defer hot.Unlock()
-//	hot.stopVotingInternal(view)
-//}
-//func (hot *Hotstuff) stopVotingInternal(view hs.View) {
-//	if hot.synchronizer.lastVoteHS < view {
-//		hot.synchronizer.lastVoteHS = view
-//	}
-//}
-
-// getStopVoting ensures that no voting happens in a view earlier than `view`.
-func (hot *Hotstuff) getStopVoting() hs.View {
-	hot.synchronizer.mut.Lock()
-	defer hot.synchronizer.mut.Unlock()
-	return hot.synchronizer.lastVoteHS
-}
-
 // Propose creates a new proposal.
 func (n *node) Propose(cert hs.SyncInfo) error {
 	hot := n.hotstuff
+
+	// start by waiting the network delay to limit throughput
+	time.Sleep(n.hotstuff.conf.NetworkDelay)
 
 	hot.Lock()
 	defer hot.Unlock()
@@ -219,7 +198,7 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 	hot.Lock()
 	defer hot.Unlock()
 
-	hot.log.Debug().Msgf("OnPropose is called in node %v: %v", n.conf.HotstuffConfiguration.ID, proposal.Block)
+	hot.log.Debug().Msgf("OnPropose is called in node %d: %d", n.conf.HotstuffConfiguration.ID, proposal.Block.View())
 
 	block := proposal.Block
 
@@ -266,23 +245,18 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 
 	//hot.log.Debug().Msgf("OnPropose: %d advanced view", n.hotstuff.conf.ID)
 
-	// XJ
-	hot.synchronizer.mut.Lock()
-	if block.View() <= hot.synchronizer.lastVoteHS {
+	stopVoting := hot.synchronizer.GetStopVoting()
+	if block.View() <= stopVoting {
 		hot.log.Info().Msg("OnPropose: block view too old")
-		hot.synchronizer.mut.Unlock()
 		return xerrors.Errorf("OnPropose: block view too old")
 	}
 
 	pc, err := hot.crypto.CreatePartialCert(block)
 	if err != nil {
 		hot.log.Error().Msgf("OnPropose: failed to sign block: %s", err.Error())
-		hot.synchronizer.mut.Unlock()
 		return err
 	}
-
-	hot.synchronizer.lastVoteHS = block.View()
-	hot.synchronizer.mut.Unlock()
+	hot.synchronizer.StopVoting(block.View())
 
 	leaderID := hot.leaderRotation.GetLeader(block.View() + 1)
 
@@ -311,19 +285,19 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 	}
 
 	voteMsgs := hot.synchronizer.GetAndDeleteReorderedVoteMsgs(block.View())
-	hot.log.Debug().Msgf("OnPropose: %d created vote msg", n.hotstuff.conf.ID)
+	//hot.log.Debug().Msgf("OnPropose: %d created vote msg", n.hotstuff.conf.ID)
 	go func() {
-		hot.log.Debug().Msgf("OnPropose: %d start handling vote msgs", n.hotstuff.conf.ID)
+		//hot.log.Debug().Msgf("OnPropose: %d start handling vote msgs", n.hotstuff.conf.ID)
 
 		for _, v := range voteMsgs {
-			n.log.Debug().Msgf("%d handle vote msg %v", n.hotstuff.conf.ID, v)
+			//n.log.Debug().Msgf("%d handle vote msg %v", n.hotstuff.conf.ID, v)
 			err := n.HSOnVote(v)
 			if err != nil {
 				n.log.Warn().Msgf("error voting: %v", err)
 			}
 		}
 
-		hot.log.Debug().Msgf("OnPropose: %d finished vote messages", n.hotstuff.conf.ID)
+		//hot.log.Debug().Msgf("OnPropose: %d finished vote messages", n.hotstuff.conf.ID)
 
 		err := n.Broadcast(privTransport)
 		if err != nil {
@@ -350,7 +324,7 @@ func (hot *Hotstuff) commitInner(block *hs.Block) error {
 
 		return fmt.Errorf("failed to locate block: %s", block.Parent())
 	}
-	hot.log.Debug().Msgf("EXEC: %v", block)
+	// hot.log.Debug().Msgf("EXEC: %v", block)
 	err := hot.blockChain.Commit(block)
 	if err != nil {
 		return err
@@ -512,7 +486,7 @@ func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
 
 	// Note that we do not call UpdateHighQC here.
 	// This is done through AdvanceView, which the Consensus implementation will call.
-	ch.log.Debug().Msgf("PRE_COMMIT: %v", block1)
+	// ch.log.Debug().Msgf("PRE_COMMIT: %v", block1)
 
 	block2, ok := ch.qcRef(block1.QuorumCert())
 	if !ok {
@@ -521,7 +495,7 @@ func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
 
 	if ch.useThreeChained {
 		if block2.View() > ch.bLock.View() {
-			ch.log.Debug().Msgf("COMMIT: %v", block2)
+			//ch.log.Debug().Msgf("COMMIT: %v", block2)
 			ch.bLock = block2
 		}
 
@@ -531,13 +505,13 @@ func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
 		}
 
 		if block1.Parent() == block2.Hash() && block2.Parent() == block3.Hash() {
-			ch.log.Debug().Msgf("DECIDE: %v", block3)
+			// ch.log.Debug().Msgf("DECIDE: %v", block3)
 			return block3
 		}
 	} else {
 		if block.Parent() == block1.Hash() && block.View() == block1.View()+1 &&
 			block1.Parent() == block2.Hash() && block1.View() == block2.View()+1 {
-			ch.log.Debug().Msgf("COMMIT: %v", block2)
+			// ch.log.Debug().Msgf("COMMIT: %v", block2)
 			return block2
 		}
 	}

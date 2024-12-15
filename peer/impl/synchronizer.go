@@ -17,9 +17,8 @@ import (
 
 // Synchronizer synchronizes replicas to the same view.
 type Synchronizer struct {
-	blockChain hs.BlockChain
-	voteBuffer map[hs.View][]hs.VoteMsg
-	//consensus      hs.Consensus
+	blockChain     hs.BlockChain
+	voteBuffer     map[hs.View][]hs.VoteMsg
 	crypto         modules.Crypto
 	leaderRotation modules.LeaderRotation
 	logger         *zerolog.Logger
@@ -221,8 +220,7 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 	s.lastTimeout = &timeoutMsg
 
 	// stop voting for current view
-	//n.hotstuff.stopVotingInternal(view)
-	s.lastVoteHS = view
+	s.stopVotingInternal(view)
 
 	serdeToMsg, err := serde.SerializeTimeoutMsg(timeoutMsg)
 	if err != nil {
@@ -321,7 +319,7 @@ func (n *node) HSOnNewView(newView hs.NewViewMsg) error {
 // qc must be either a regular quorum certificate, or a timeout certificate.
 func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 	s := n.hotstuff.synchronizer
-	s.logger.Debug().Msgf("HT ID %v is calling HSAdvanceView(): %v", n.conf.HotstuffConfiguration.ID, syncInfo)
+	// s.logger.Debug().Msgf("HT ID %v is calling HSAdvanceView(): %v", n.conf.HotstuffConfiguration.ID, syncInfo)
 	s.mut.Lock()
 	defer s.mut.Unlock()
 	return n.hsAdvanceViewInner(syncInfo)
@@ -364,7 +362,7 @@ func (n *node) hsAdvanceViewInner(syncInfo hs.SyncInfo) error {
 		if err != nil {
 			return err
 		}
-		s.logger.Debug().Msgf("HT ID %v: HighQC updated", n.conf.HotstuffConfiguration.ID, qc)
+		// s.logger.Debug().Msgf("HT ID %v: HighQC updated", n.conf.HotstuffConfiguration.ID)
 
 		// if there is both a TC and a QC, we use the QC if its view is greater or equal to the TC.
 		if qc.View() >= v {
@@ -388,11 +386,11 @@ func (n *node) hsAdvanceViewInner(syncInfo hs.SyncInfo) error {
 
 	n.HSstartTimeoutTimer()
 
-	s.logger.Debug().Msgf("HT ID %v has advanced to view %d", n.hotstuff.conf.ID, newView)
+	//s.logger.Debug().Msgf("HT ID %v has advanced to view %d", n.hotstuff.conf.ID, newView)
 
 	leader := s.leaderRotation.GetLeader(newView)
 	if leader == n.hotstuff.conf.ID {
-		s.logger.Debug().Msgf("HT ID %v is waiting for proposing lock", n.hotstuff.conf.ID)
+		//s.logger.Debug().Msgf("HT ID %v is waiting for proposing lock", n.hotstuff.conf.ID)
 		go func() {
 			err := n.Propose(s.SyncInfo())
 			if err != nil {
@@ -462,4 +460,22 @@ func (s *Synchronizer) GetAndDeleteReorderedVoteMsgs(view hs.View) []hs.VoteMsg 
 	voteMsgs := s.voteBuffer[view]
 	delete(s.voteBuffer, view)
 	return voteMsgs
+}
+
+// getStopVoting ensures that no voting happens in a view earlier than `view`.
+func (s *Synchronizer) GetStopVoting() hs.View {
+	s.mut.Lock()
+	defer s.mut.Unlock()
+	return s.lastVoteHS
+}
+
+func (s *Synchronizer) StopVoting(view hs.View) {
+	s.mut.Lock()
+	defer s.mut.Unlock()
+	s.stopVotingInternal(view)
+}
+func (s *Synchronizer) stopVotingInternal(view hs.View) {
+	if s.lastVoteHS < view {
+		s.lastVoteHS = view
+	}
 }

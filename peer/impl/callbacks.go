@@ -33,9 +33,8 @@ func HSVoteCallback(n *node) func(msg types.Message, pkt transport.Packet) error
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
+		n.log.Debug().Msgf("VoteCallback: %d got new Vote(%d) view:%d", n.hotstuff.conf.ID, serdeVoteMsg.ID, serdeVoteMsg.View)
 		voteMsg := serde.DeserializeVoteMsg(*serdeVoteMsg)
-		n.log.Debug().Msgf("VoteCallback: %d got new Vote(%d) view:%d", n.hotstuff.conf.ID, voteMsg.ID, voteMsg.View)
-
 		return n.HSOnVote(voteMsg)
 	}
 }
@@ -76,6 +75,7 @@ func AckMessageCallback(n *node) func(msg types.Message, pkt transport.Packet) e
 		if ok {
 			if val != 0 {
 				n.log.Warn().Msgf("%-15s: ack for packet %v was already received", n.conf.Socket.GetAddress(), ackMsg.AckedPacketID)
+				n.ackTable.Unlock()
 				return nil
 			}
 			n.ackTable.receivedAcks[ackMsg.AckedPacketID] = 1 // mark as received
@@ -117,7 +117,8 @@ func PrivateMessageCallback(n *node) func(msg types.Message, pkt transport.Packe
 		_, isRecipient := privateMsg.Recipients[n.conf.Socket.GetAddress()]
 
 		if n.conf.HotstuffConfiguration.Replicas != nil {
-			hsID := strconv.Itoa(int(n.conf.HotstuffConfiguration.ID))
+			n.log.Debug().Msgf("%d received msg:%s from:%s for: %v", n.conf.HotstuffConfiguration.ID, privateMsg.Msg.Type, pkt.Header.Source, privateMsg.Recipients)
+			hsID := strconv.FormatUint(uint64(n.conf.HotstuffConfiguration.ID), 10)
 			_, isCorrectHSID := privateMsg.Recipients[hsID]
 			isRecipient = isRecipient || isCorrectHSID
 		}
@@ -152,12 +153,12 @@ func RumorsMessageCallback(n *node) func(msg types.Message, pkt transport.Packet
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-		// n.log.Info().Msgf("Rumor Callback")
 
 		rumorSource := pkt.Header.Source
 		forwardRumors := false
 		for _, r := range rumorMsg.Rumors {
 			localSeq := n.rumorStorage.getVal(r.Origin)
+			n.log.Info().Msgf("%d, Rumor Callback %v used: %t (%d, %d)", n.hotstuff.conf.ID, r, localSeq+1 == r.Sequence, localSeq+1, r.Sequence)
 			if localSeq+1 != r.Sequence {
 				continue
 			}
@@ -166,7 +167,7 @@ func RumorsMessageCallback(n *node) func(msg types.Message, pkt transport.Packet
 
 			errAdd := n.rumorStorage.tryAddRumor(r.Origin, r.Sequence, r)
 			if errAdd != nil {
-				n.log.Error().Msgf("%v", errAdd)
+				n.log.Warn().Msgf("%v", errAdd)
 			}
 
 			pkt := transport.Packet{
@@ -604,11 +605,11 @@ func sendStatusWithProbToRandNeigh(n *node, decodedMsg *DecodedStatusMessage, pk
 		if rand.Float64() >= n.conf.ContinueMongering {
 			return nil
 		}
-		neigh, errSendNew := n.SendStatusToRandomNeighbour(pkt.Header.Source)
+		_, errSendNew := n.SendStatusToRandomNeighbour(pkt.Header.Source)
 		if errSendNew != nil {
 			return errSendNew
 		}
-		n.log.Debug().Msgf("%-15s: continue mongoring to %v", n.conf.Socket.GetAddress(), neigh)
+		// n.log.Debug().Msgf("%-15s: continue mongoring to %v", n.conf.Socket.GetAddress(), neigh)
 	}
 	return nil
 }
