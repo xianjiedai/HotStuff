@@ -34,8 +34,6 @@ type BlockChain interface {
 type HotstuffConsensus interface {
 	SetHSCommand(Command)
 
-	TryPropose(SyncInfo) error
-
 	// Get retrieves a block given its hash locally.
 	LocalGet(Hash) (*Block, bool)
 
@@ -187,7 +185,7 @@ func (store *Store) GetCommittedBlocks() []Block {
 	currentBlock := store.lastCommited
 	for ind := len(store.committedBlocks) - 1; ind >= 0 && currentBlock != nil;ind --{
 		committedBlocks[ind] = *currentBlock
-		currentBlock = store.chain[currentBlock.parent]
+		currentBlock = store.chain[currentBlock.QuorumCert().hash]
 	}
 
 

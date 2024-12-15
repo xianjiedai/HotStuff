@@ -16,6 +16,9 @@ func SerializeProposeMsg(msg hs.ProposeMsg) (hs.SerdeProposeMsg, error) {
 	}
 
 	aqc, err := SerializeAQC(msg.AggregateQC)
+	if err != nil {
+		return hs.SerdeProposeMsg{}, err
+	}
 
 	return hs.SerdeProposeMsg{ID: msg.ID, Block: serdeBlock, AggregateQC: aqc}, nil
 }
@@ -124,7 +127,7 @@ func SerializeBlock(block *hs.Block) (*hs.SerdeBlock, error) {
 	}
 	serdeQC, err := SerializeQuorumCert(block.QuorumCert())
 	if err != nil {
-		return nil, xerrors.Errorf("error serializing qc", err)
+		return nil, xerrors.Errorf("error serializing qc %v", err)
 	}
 	return &hs.SerdeBlock{
 		Hash:     block.Hash(),

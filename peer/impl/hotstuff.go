@@ -45,15 +45,6 @@ func (n *node) SetHSCommand(cmd hs.Command) {
 	n.hotstuff.waitingCommands[cmd] = struct{}{}
 }
 
-// Get retrieves a block given its hash, attempting to fetching it from other replicas if necessary.
-func (n *node) TryPropose(cert hs.SyncInfo) error {
-	err := n.Propose(cert)
-	if err != nil {
-		return err
-	}
-	return nil
-}
-
 func (n *node) LocalGet(hash hs.Hash) (*hs.Block, bool) {
 	return n.hotstuff.blockChain.LocalGet(hash)
 }
@@ -116,8 +107,9 @@ func (h *Hotstuff) hotstuffInit() {
 }
 
 func (hs *Hotstuff) getNextCommand() (hs.Command, bool) {
-	hs.Lock()
-	defer hs.Unlock()
+	// start by waiting the network delay to limit throughput
+	time.Sleep(hs.conf.NetworkDelay)
+
 	if hs.conf.MaxMessages != 0 && hs.startedCommands >= hs.conf.MaxMessages {
 		return "", false
 	}
@@ -142,10 +134,13 @@ func (hot *Hotstuff) CommittedBlock() *hs.Block {
 // StopVoting ensures that no voting happens in a view earlier than `view`.
 func (hot *Hotstuff) StopVoting(view hs.View) {
 	hot.Lock()
+	defer hot.Unlock()
+	hot.stopVotingInternal(view)
+}
+func (hot *Hotstuff) stopVotingInternal(view hs.View) {
 	if hot.lastVote < view {
 		hot.lastVote = view
 	}
-	hot.Unlock()
 }
 
 // getStopVoting ensures that no voting happens in a view earlier than `view`.
@@ -157,8 +152,11 @@ func (hot *Hotstuff) getStopVoting() hs.View {
 
 // Propose creates a new proposal.
 func (n *node) Propose(cert hs.SyncInfo) error {
-
 	hot := n.hotstuff
+
+	hot.Lock()
+	defer hot.Unlock()
+
 	hot.log.Debug().Msgf("Propose() is called by: %v", n.conf.HotstuffConfiguration.ID)
 
 	qc, ok := cert.QC()
@@ -175,6 +173,7 @@ func (n *node) Propose(cert hs.SyncInfo) error {
 		return nil
 	}
 
+	// The propose Ruler can be used to simulate byzantine behaviour
 	var proposal hs.ProposeMsg
 	if proposer, ok := hot.chainedHS.(ProposeRuler); ok {
 		proposal, ok = proposer.ProposeRule(cert, cmd)
@@ -193,10 +192,6 @@ func (n *node) Propose(cert hs.SyncInfo) error {
 				hot.conf.ID,
 			),
 		}
-
-		if aggQC, ok := cert.AggQC(); ok && hot.conf.UseTwoChain {
-			proposal.AggregateQC = &aggQC
-		}
 	}
 
 	hot.blockChain.Store(proposal.Block)
@@ -209,27 +204,24 @@ func (n *node) Propose(cert hs.SyncInfo) error {
 	if err != nil {
 		return err
 	}
-	return n.Broadcast(transpMsg)
+	go func() {
+		err := n.Broadcast(transpMsg)
+		if err != nil {
+			n.log.Warn().Msgf("Error in broadcasting timeout message: %v", err)
+		}
+	}()
+	return nil
 }
 
 func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 	hot := n.hotstuff
+
+	hot.Lock()
+	defer hot.Unlock()
+
 	hot.log.Debug().Msgf("OnPropose is called in node %v: %v", n.conf.HotstuffConfiguration.ID, proposal.Block)
 
 	block := proposal.Block
-
-	if hot.conf.UseTwoChain && proposal.AggregateQC != nil {
-		highQC, ok := hot.crypto.VerifyAggregateQC(*proposal.AggregateQC)
-		if !ok {
-			hot.log.Warn().Msg("OnPropose: failed to verify aggregate QC")
-			return xerrors.Errorf("OnPropose: failed to verify aggregate QC")
-		}
-		// NOTE: for simplicity, we require that the highQC found in the AggregateQC equals the QC embedded in the block.
-		if !block.QuorumCert().Equals(highQC) {
-			hot.log.Warn().Msg("OnPropose: block QC does not equal highQC")
-			return xerrors.Errorf("OnPropose: block QC does not equal highQC")
-		}
-	}
 
 	if !hot.crypto.VerifyQuorumCert(block.QuorumCert()) {
 		hot.log.Info().Msg("OnPropose: invalid QC")
@@ -260,14 +252,21 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 	hot.blockChain.Store(block)
 
 	if b := hot.chainedHS.CommitRule(block); b != nil {
-		hot.commit(b)
+		err := hot.commitInner(b)
+		if err != nil {
+			hot.log.Warn().Msgf("failed to commit: %v", err)
+			return err
+		}
 	}
+
 	err := n.HSAdvanceView(hs.NewSyncInfo().WithQC(block.QuorumCert()))
 	if err != nil {
 		return err
 	}
 
-	if block.View() <= hot.getStopVoting() {
+	hot.log.Debug().Msgf("OnPropose: %d advanced view", n.hotstuff.conf.ID)
+
+	if block.View() <= hot.lastVote {
 		hot.log.Info().Msg("OnPropose: block view too old")
 		return xerrors.Errorf("OnPropose: block view too old")
 	}
@@ -278,9 +277,7 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 		return err
 	}
 
-	hot.Lock()
 	hot.lastVote = block.View()
-	hot.Unlock()
 
 	leaderID := hot.leaderRotation.GetLeader(block.View() + 1)
 
@@ -308,30 +305,27 @@ func (n *node) OnPropose(proposal hs.ProposeMsg) error { //nolint:gocyclo
 		return err
 	}
 
-	hot.Lock()
-	for _, v := range hot.synchronizer.voteBuffer[block.View()] {
-		err := n.HSOnVote(v)
-		if err != nil {
-			hot.Unlock()
-			return xerrors.Errorf("error voting: %v", err)
+	voteMsgs := hot.synchronizer.GetAndDeleteReorderedVoteMsgs(block.View())
+	hot.log.Debug().Msgf("OnPropose: %d created vote msg", n.hotstuff.conf.ID)
+	go func() {
+		hot.log.Debug().Msgf("OnPropose: %d start handling vote msgs", n.hotstuff.conf.ID)
+
+		for _, v := range voteMsgs {
+			n.log.Debug().Msgf("%d handle vote msg %v", n.hotstuff.conf.ID, v)
+			err := n.HSOnVote(v)
+			if err != nil {
+				n.log.Warn().Msgf("error voting: %v", err)
+			}
 		}
-	}
-	delete(hot.synchronizer.voteBuffer, block.View())
-	hot.Unlock()
 
-	return n.Broadcast(privTransport)
-}
+		hot.log.Debug().Msgf("OnPropose: %d finished vote messages", n.hotstuff.conf.ID)
 
-func (hot *Hotstuff) commit(block *hs.Block) error {
-	hot.Lock()
-	// can't recurse due to requiring the mutex, so we use a helper instead.
-	err := hot.commitInner(block)
-	hot.Unlock()
-
-	if err != nil {
-		hot.log.Warn().Msgf("failed to commit: %v", err)
-		return err
-	}
+		err := n.Broadcast(privTransport)
+		if err != nil {
+			n.log.Warn().Msgf("Error in broadcasting timeout message: %v", err)
+		}
+		hot.log.Debug().Msgf("OnPropose: %d sent everything", n.hotstuff.conf.ID)
+	}()
 	return nil
 }
 
@@ -369,8 +363,12 @@ func (hot *Hotstuff) ChainLength() int {
 // OnVote handles an incoming vote.
 func (n *node) HSOnVote(vote hs.VoteMsg) error {
 	hot := n.hotstuff
+
+	hot.Lock()
+	defer hot.Unlock()
+
 	cert := vote.PartialCert
-	hot.log.Debug().Msgf("OnVote(%d): %.8s", vote.ID, cert.BlockHash())
+	hot.log.Debug().Msgf("%d OnVote(%d) for view: %d: %.8s", n.hotstuff.conf.ID, vote.ID, vote.View, cert.BlockHash())
 
 	var (
 		block *hs.Block
@@ -380,11 +378,10 @@ func (n *node) HSOnVote(vote hs.VoteMsg) error {
 	// if the block has not arrived at this point we will try to fetch it.
 	block, ok = hot.blockChain.LocalGet(cert.BlockHash())
 	if !ok {
+		hot.synchronizer.mut.Lock()
+		defer hot.synchronizer.mut.Unlock()
 
-		hot.Lock()
 		hot.synchronizer.voteBuffer[vote.View] = append(hot.synchronizer.voteBuffer[vote.View], vote)
-		hot.Unlock()
-
 		hot.log.Debug().Msgf("Could not find block for vote: %.8s. Adding it to vote buffer", cert.BlockHash())
 		return nil
 		// return xerrors.Errorf("Could not find block for vote: %.8s.", cert.BlockHash())
@@ -395,19 +392,16 @@ func (n *node) HSOnVote(vote hs.VoteMsg) error {
 		return nil
 	}
 
-	return n.HSverifyCert(cert, block)
+	return n.hsVerifyCert(cert, block)
 }
 
-func (n *node) HSverifyCert(cert hs.PartialCert, block *hs.Block) error {
+func (n *node) hsVerifyCert(cert hs.PartialCert, block *hs.Block) error {
 
 	hot := n.hotstuff
 	if !hot.crypto.VerifyPartialCert(cert) {
 		hot.log.Info().Msg("OnVote: Vote could not be verified!")
 		return xerrors.Errorf("OnVote: Vote could not be verified!")
 	}
-
-	hot.Lock()
-	defer hot.Unlock()
 
 	// this defer will clean up any old votes in verifiedVotes
 	defer func() {
@@ -475,7 +469,7 @@ type ChainedHotStuff struct {
 	useThreeChained bool
 
 	// protocol variables
-
+	sync.Mutex
 	bLock *hs.Block // the currently locked block
 }
 
@@ -502,6 +496,9 @@ func (hot *ChainedHotStuff) qcRef(qc hs.QuorumCert) (*hs.Block, bool) {
 
 // CommitRule decides whether an ancestor of the block should be committed.
 func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
+	ch.Lock()
+	defer ch.Unlock()
+
 	block1, ok := ch.qcRef(block.QuorumCert())
 	if !ok {
 		return nil
@@ -545,6 +542,9 @@ func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
 
 // VoteRule decides whether to vote for the proposal or not.
 func (ch *ChainedHotStuff) VoteRule(proposal hs.ProposeMsg) bool {
+	ch.Lock()
+	defer ch.Unlock()
+
 	if ch.useThreeChained {
 		block := proposal.Block
 

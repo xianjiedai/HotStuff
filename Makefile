@@ -27,6 +27,10 @@ test_unit_hw2:
 test_unit_hw3:
 	go test -timeout 2m -v -race -run Test_HW3 ./peer/tests/unit
 
+test_unit_hotstuff:
+	go test -timeout 2m -v -race -run Test_Hotstuff ./peer/tests/unit
+
+
 test_int_hw0:
 	go test -timeout 5m -v -race -run Test_HW0 ./peer/tests/integration
 
@@ -38,6 +42,11 @@ test_int_hw2:
 
 test_int_hw3:
 	go test -timeout 5m -v -race -run Test_HW3 ./peer/tests/integration
+
+test_int_hotstuff:
+	go test -timeout 5m -v -race -run Test_Hotstuff ./peer/tests/integration
+
+
 
 # JSONIFY is set to "-json" in CI to format for GitHub, empty for displaying locally
 # || true allows to ignore error code and allow for smoother output logging
@@ -54,6 +63,17 @@ test_bench_hw3_tlc:
 
 test_bench_hw3_consensus:
 	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_HW3_BenchmarkConsensus -v -count 1 --tags=performance -benchtime=${BENCHTIME} ./peer/tests/perf/ || true
+
+
+test_bench_hotstuff: test_bench_hotstuff_throughput test_bench_hotstuff_scalability
+
+
+test_bench_hotstuff_throughput:
+	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff_Consensus_Throughput_Latency ./peer/tests/perf/ || true
+
+
+test_bench_hotstuff_scalability:
+	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff_Consensus_Nodes_Latency ./peer/tests/perf/ || true
 
 
 lint:

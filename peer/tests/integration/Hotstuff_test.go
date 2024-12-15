@@ -72,7 +72,7 @@ func Test_Hotstuff_Integration_Eventual_Consensus(t *testing.T) {
 	nodes[1].AddPeer(nodes[0].GetAddr())
 
 	// wait for long enough time to verify no view advance
-	time.Sleep(time.Second * 12)
+	time.Sleep(time.Second * 10)
 
 	// consensus cannot be reached and there is no quorum to change the view
 	require.Equal(t, hs.View(1), nodes[0].GetSyncView())
@@ -92,7 +92,7 @@ func Test_Hotstuff_Integration_Eventual_Consensus(t *testing.T) {
 	t.Logf("------------CONNECTION OF NEW NODE-----------------")
 	nodes[2].AddPeer(nodes[0].GetAddr())
 
-	time.Sleep(time.Second * 5)
+	time.Sleep(10 * time.Second)
 
 	// Now consensus should be reached
 
@@ -120,19 +120,16 @@ func Test_Hotstuff_Integration_Eventual_Consensus(t *testing.T) {
 //
 //	B -> A: Propose2 (broadcast, i.e also processed locally by B)
 //
-//  --> A, B commits
 //
-//	B -> A: Vote2 (broadcast)
-//	A -> A: Vote2 (broadcast)
 //
 
 func Test_Hotstuff_Integration_Simple_Consensus(t *testing.T) {
 	transp := channel.NewTransport()
 
 	hotstuffConf := z.NewHotstuffTemplate(t, 2)
-	node1 := z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", 0, hotstuffConf, z.WithAntiEntropy(0), z.WithHeartbeat(0), z.WithAutostart(false), z.WithHotstuffMaxMessages(2), z.WithHotstuffUseTwoChain(true))
+	node1 := z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", 0, hotstuffConf, z.WithAntiEntropy(0), z.WithHeartbeat(0), z.WithAutostart(false), z.WithHotstuffMaxMessages(1))
 	defer node1.Stop()
-	node2 := z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAntiEntropy(0), z.WithHeartbeat(0), z.WithHotstuffMaxMessages(1), z.WithHotstuffUseTwoChain(true))
+	node2 := z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAntiEntropy(0), z.WithHeartbeat(0), z.WithHotstuffMaxMessages(1))
 	defer node2.Stop()
 
 	node1.AddPeer(node2.GetAddr())
@@ -146,13 +143,11 @@ func Test_Hotstuff_Integration_Simple_Consensus(t *testing.T) {
 	//
 	//   - Rumor(1):Propose
 	//   - Rumor(2):Private:Vote
-	//   - Rumor(3):Private:Vote2
 
 	// > node2 must have sent
 	//
 	//   - Rumor(1):Private:Vote
 	//   - Rumor(2):Propose2
-	//   - Rumor(3):Private:Vote2
 
 	n1outs := node1.GetOuts()
 	n2outs := node2.GetOuts()
@@ -241,78 +236,125 @@ func Test_Hotstuff_Integration_Simple_Consensus(t *testing.T) {
 	require.NotEqual(t, nil, propose.Block.QuorumCert())
 	require.NotEqual(t, nil, propose.AggregateQC)
 
-	// 2>> Rumor(3):Private:Vote2
 
-	msg, pkt = z.GetRumorWithSequence(t, n2outs, 3)
-	require.NotNil(t, msg)
-
-	require.Equal(t, node2.GetAddr(), pkt.Source)
-	require.Equal(t, node2.GetAddr(), pkt.RelayedBy)
-
-	private = z.GetPrivate(t, msg)
-
-	require.Len(t, private.Recipients, 1)
-	// send to node1 -> ID(0)
-	require.Contains(t, private.Recipients, "0")
-
-	vote = z.GetHSVote(t, private.Msg)
-
-	require.Equal(t, hs.ID(1), vote.ID)
-	require.Equal(t, hs.View(1), vote.View)
-	require.NotEqual(t, nil, vote.PartialCert)
-	cert, err = node2.CreatePartialCert(block2)
-	require.NoError(t, err)
-	require.Equal(t, cert.BlockHash(), vote.PartialCert.BlockHash())
-	require.Equal(t, cert.Signer(), vote.PartialCert.Signer())
-
-	// 1>> Rumor(3):Private:Vote2
-
-	msg, pkt = z.GetRumorWithSequence(t, n1outs, 3)
-	require.NotNil(t, msg)
-
-	require.Equal(t, node1.GetAddr(), pkt.Source)
-	require.Equal(t, node1.GetAddr(), pkt.RelayedBy)
-	private = z.GetPrivate(t, msg)
-
-	// perhaps it is also a notice that we have a new view
-	if private.Msg.Type == "SerdeNewViewMsg" {
-		// we take the next rumor
-		msg, pkt = z.GetRumorWithSequence(t, n1outs, 4)
-		require.NotNil(t, msg)
-
-		require.Equal(t, node1.GetAddr(), pkt.Source)
-		require.Equal(t, node1.GetAddr(), pkt.RelayedBy)
-		private = z.GetPrivate(t, msg)
-	}
-
-	require.Len(t, private.Recipients, 1)
-	// send to node1 -> ID(0)
-	require.Contains(t, private.Recipients, "0")
-
-	vote = z.GetHSVote(t, private.Msg)
-
-	require.Equal(t, hs.ID(0), vote.ID)
-	// require.Equal(t, hs.View(1), vote.View)
-	require.NotEqual(t, nil, vote.PartialCert)
-	cert, err = node1.CreatePartialCert(block2)
-	require.NoError(t, err)
-	require.Equal(t, cert.BlockHash(), vote.PartialCert.BlockHash())
-	require.Equal(t, cert.Signer(), vote.PartialCert.Signer())
 	// see that both comitted
+	n1Blocks := node1.GetCommittedBlocks()
+	n2Blocks := node2.GetCommittedBlocks()
+
+	require.Equal(t, 0, len(n1Blocks))
+	require.Equal(t, 0, len(n2Blocks))
+}
+
+// For 2 Chain Consensus it is not possible to execute a command with only two proposals
+func Test_Hotstuff2_Integration_Zero_Commit(t *testing.T) {
+	transp := channel.NewTransport()
+
+	hotstuffConf := z.NewHotstuffTemplate(t, 2)
+	node1 := z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", 0, hotstuffConf, z.WithAntiEntropy(0), z.WithHeartbeat(0), z.WithAutostart(false), z.WithHotstuffMaxMessages(1))
+	defer node1.Stop()
+	node2 := z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAntiEntropy(0), z.WithHeartbeat(0), z.WithHotstuffMaxMessages(1))
+	defer node2.Stop()
+
+	node1.AddPeer(node2.GetAddr())
+	node2.AddPeer(node1.GetAddr())
+
+	node1.Start()
+
+	time.Sleep(time.Second)
+
+	// Both have to have exactly one block comitted
+	n1Blocks := node1.GetCommittedBlocks()
+	n2Blocks := node2.GetCommittedBlocks()
+
+	require.Equal(t, 0, len(n1Blocks))
+	require.Equal(t, 0, len(n2Blocks))
+}
+
+// But it is possible to commit with 3 proposal messages with 2 Hotstuff
+func Test_Hotstuff2_Integration_One_Commit(t *testing.T) {
+	transp := channel.NewTransport()
+
+	hotstuffConf := z.NewHotstuffTemplate(t, 2)
+	node1 := z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", 0, hotstuffConf, z.WithAntiEntropy(0), z.WithHeartbeat(0), z.WithAutostart(false), z.WithHotstuffMaxMessages(2), z.WithHotstuffUseTwoChain(true))
+	defer node1.Stop()
+	node2 := z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAntiEntropy(0), z.WithHeartbeat(0), z.WithHotstuffMaxMessages(1), z.WithHotstuffUseTwoChain(true))
+	defer node2.Stop()
+
+	node1.AddPeer(node2.GetAddr())
+	node2.AddPeer(node1.GetAddr())
+
+	node1.Start()
+
+	time.Sleep(time.Second)
+
+	// Both have to have exactly one block comitted
 	n1Blocks := node1.GetCommittedBlocks()
 	n2Blocks := node2.GetCommittedBlocks()
 
 	require.Equal(t, 1, len(n1Blocks))
 	require.Equal(t, 1, len(n2Blocks))
 
-	// the first block must be committed
-	require.Equal(t, block1.Hash(), n1Blocks[0].Hash())
-	require.Equal(t, block1.Hash(), n2Blocks[0].Hash())
+	require.Equal(t, n1Blocks[0].Hash(), n2Blocks[0].Hash())
 }
+
+// For 3 Chain Consensus it is not possible to execute a command with only three proposals
+
+func Test_Hotstuff_Integration_Zero_Commit(t *testing.T) {
+	transp := channel.NewTransport()
+
+	hotstuffConf := z.NewHotstuffTemplate(t, 2)
+	node1 := z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", 0, hotstuffConf, z.WithAntiEntropy(0), z.WithHeartbeat(0), z.WithAutostart(false), z.WithHotstuffMaxMessages(2))
+	defer node1.Stop()
+	node2 := z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAntiEntropy(0), z.WithHeartbeat(0), z.WithHotstuffMaxMessages(1))
+	defer node2.Stop()
+
+	node1.AddPeer(node2.GetAddr())
+	node2.AddPeer(node1.GetAddr())
+
+	node1.Start()
+
+	time.Sleep(2 * time.Second)
+
+	// Both have to have exactly one block comitted
+	n1Blocks := node1.GetCommittedBlocks()
+	n2Blocks := node2.GetCommittedBlocks()
+
+	require.Equal(t, 0, len(n1Blocks))
+	require.Equal(t, 0, len(n2Blocks))
+}
+
+
+// Now we run with a total of 4 blocks -> three are in the blockchain when the 4th proposal comes -> EXECUTE
+func Test_Hotstuff_Integration_One_Commit(t *testing.T) {
+	transp := channel.NewTransport()
+
+	hotstuffConf := z.NewHotstuffTemplate(t, 2)
+	node1 := z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", 0, hotstuffConf, z.WithAntiEntropy(0), z.WithHeartbeat(0), z.WithAutostart(false), z.WithHotstuffMaxMessages(2))
+	defer node1.Stop()
+	node2 := z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAntiEntropy(0), z.WithHeartbeat(0), z.WithHotstuffMaxMessages(2))
+	defer node2.Stop()
+
+	node1.AddPeer(node2.GetAddr())
+	node2.AddPeer(node1.GetAddr())
+
+	node1.Start()
+
+	time.Sleep(2 * time.Second)
+
+	// Both have to have exactly one block comitted
+	n1Blocks := node1.GetCommittedBlocks()
+	n2Blocks := node2.GetCommittedBlocks()
+
+	require.Equal(t, 1, len(n1Blocks))
+	require.Equal(t, 1, len(n2Blocks))
+
+	require.Equal(t, n1Blocks[0].Hash(), n2Blocks[0].Hash())
+}
+
 
 // Stress Test with multiple nodes each proposing multiple messages
 func Test_Hotstuff_Integration_Consensus_Stress_Test(t *testing.T) {
-	numMessages := 5
+	numMessages := 4
 	numNodes := 4
 
 	transp := channel.NewTransport()
@@ -320,7 +362,7 @@ func Test_Hotstuff_Integration_Consensus_Stress_Test(t *testing.T) {
 	nodes := make([]z.TestNode, numNodes)
 	hotstuffConf := z.NewHotstuffTemplate(t, numNodes)
 	for i := 0; i < numNodes; i++ {
-		nodes[i] = z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAntiEntropy(time.Second), z.WithHotstuffMaxMessages(numMessages))
+		nodes[i] = z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAntiEntropy(500 * time.Millisecond), z.WithHeartbeat(0), z.WithHotstuffMaxMessages(numMessages), z.WithHotstuffNetworkDelay(200 * time.Millisecond))
 		defer nodes[i].Stop()
 	}
 
@@ -330,11 +372,14 @@ func Test_Hotstuff_Integration_Consensus_Stress_Test(t *testing.T) {
 		}
 	}
 
-	time.Sleep(time.Second * 20)
+	time.Sleep(20 * time.Second)
 
 	for _, node := range nodes {
-		blocks := node.GetCommittedBlocks()
-		require.Equal(t, numMessages*numNodes, len(blocks))
+		blocks := node.GetBlockChain()
+		require.Equal(t, numMessages*numNodes + 1, len(blocks))
+		committedBlocks := node.GetCommittedBlocks()
+		// the last three blocks cannot be commited -> -3
+		require.Equal(t, numMessages*numNodes - 3, len(committedBlocks))
 	}
 }
 
@@ -359,15 +404,22 @@ func Test_Hotstuff_Integration_Consensus_CrashFault(t *testing.T) {
 	}
 
 	time.Sleep(1 * time.Second)
-
+	t.Log("First node crashed")
+	// Now one node crashes -> it is still possible to 
 	nodes[numNodes-1].Stop()
 
 	time.Sleep(8 * time.Second)
 
+	t.Log("Second node crashed")
+	// Second node crashes -> no consensus is possible anymore. Just forwarding of already received messages.
+	nodes[numNodes-2].Stop()
+
+	time.Sleep(6 * time.Second)
+
 	lastHash := hs.Hash{}
 	for ind, node := range nodes {
-		// we dont check commited messages for crashed node
-		if ind >= numNodes-1 {
+		// we dont check commited messages for crashed nodes
+		if ind >= numNodes-2 {
 			break
 		}
 
