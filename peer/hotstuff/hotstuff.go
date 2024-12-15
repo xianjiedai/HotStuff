@@ -83,16 +83,6 @@ type Configuration struct {
 	MaxMessages int
 }
 
-type Consensus interface {
-	// StopVoting ensures that no voting happens in a view earlier than `view`.
-	StopVoting(view View)
-	// Propose starts a new proposal. The command is fetched from the command queue.
-	Propose(cert SyncInfo) error
-	// CommittedBlock returns the most recently committed block.
-	CommittedBlock() *Block
-	// ChainLength returns the number of blocks that need to be chained together in order to commit.
-	ChainLength() int
-}
 
 // ----------------------------------------- BLOCKCHAIN ---------------------------------------------------
 

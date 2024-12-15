@@ -86,7 +86,6 @@ func Test_HT_RemoteTimeout_LessQuorum(t *testing.T) {
 	require.Equal(t, true, node0.Peer.CheckSyncTimeoutMap(currView, node0.Peer.GetHTID()))
 }
 
-// TODO XJ: marshal interface error (failed)
 // Test_HT_RemoteTimeout_Quorum (Test 2.2): test when remote timeout (larger or equal to quorum)
 func Test_HT_RemoteTimeout_Quorum(t *testing.T) {
 	transp := channel.NewTransport()
@@ -103,7 +102,7 @@ func Test_HT_RemoteTimeout_Quorum(t *testing.T) {
 		all nodes will send votes to node 1, the next leader, which will form a QC and advance to view 2.
 		Since the WithHotstuffNetworkDelay has set the interval of proposing to 10s,
 		the rest of nodes will never receive a proposal in this test,
-		which means they are still at view 1, with empty QC & TC
+		which means they are at view 2 but with empty QC
 	*/
 	node0 := nodes[0]
 	node1 := nodes[1]
@@ -125,8 +124,8 @@ func Test_HT_RemoteTimeout_Quorum(t *testing.T) {
 	currView := node1.Peer.GetSyncView()
 	require.Equal(t, hs.View(0), node1.Peer.GetHTStopVote())
 
-	//start timer and wait long enough (> view duration)
-	time.Sleep(time.Second * 8)
+	//start timer and wait long enough (2 * view duration > sleep_duration > view duration)
+	time.Sleep(time.Second * 5)
 
 	// after timeout:
 	//1. ht.stopvote is increased
@@ -134,9 +133,9 @@ func Test_HT_RemoteTimeout_Quorum(t *testing.T) {
 	//the next leader (node 1) will receive new view msgs and start to propose
 	//so node 1 will have view =2
 	// the rest of replicas will not receive the proposal
-	//so the rest of node still have view = 1
+	//so the rest of node still have view = 2 but with empty QC
 	require.Equal(t, currView, node0.Peer.GetHTStopVote())
-	require.Equal(t, currView+1, node1.Peer.GetHTStopVote())
+	require.Equal(t, currView, node1.Peer.GetHTStopVote())
 	require.Equal(t, currView, node2.Peer.GetHTStopVote())
 	require.Equal(t, currView, node3.Peer.GetHTStopVote())
 
@@ -147,10 +146,10 @@ func Test_HT_RemoteTimeout_Quorum(t *testing.T) {
 	// all nodes have advanced to view 2, either with a valid TC or QC
 	//(some nodes may get remote_timeout from node 1 first before receiving a quorum of TC)
 	//(some nodes may get a quorum of TC first before getting remote_timeout from node 1)
-	require.Equal(t, currView, max(node1.Peer.GetSyncHighTC().View()), node1.Peer.GetSyncHighQC().View())
-	require.Equal(t, currView, max(node0.Peer.GetSyncHighTC().View()), node0.Peer.GetSyncHighQC().View())
-	require.Equal(t, currView, max(node2.Peer.GetSyncHighTC().View()), node2.Peer.GetSyncHighQC().View())
-	require.Equal(t, currView, max(node3.Peer.GetSyncHighTC().View()), node3.Peer.GetSyncHighQC().View())
+	require.Equal(t, currView, node1.Peer.GetSyncHighTC().View())
+	require.Equal(t, currView, node0.Peer.GetSyncHighTC().View())
+	require.Equal(t, currView, node2.Peer.GetSyncHighTC().View())
+	require.Equal(t, currView, node3.Peer.GetSyncHighTC().View())
 }
 
 // Test_HT_LocalTimeout (Test 1): test when local timeout

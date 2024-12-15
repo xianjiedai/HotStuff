@@ -68,12 +68,27 @@ test_bench_hw3_consensus:
 test_bench_hotstuff: test_bench_hotstuff_throughput test_bench_hotstuff_scalability
 
 
-test_bench_hotstuff_throughput:
-	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff_Consensus_Throughput_Latency ./peer/tests/perf/ || true
+test_bench_hotstuff_throughput: test_bench_hotstuff3_throughput test_bench_hotstuff2_throughput
+
+test_bench_hotstuff3_throughput:
+	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff_Throughput_Latency ./peer/tests/perf/ || true
+
+test_bench_hotstuff2_throughput:
+	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff2_Throughput_Latency ./peer/tests/perf/ || true
 
 
-test_bench_hotstuff_scalability:
-	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff_Consensus_Nodes_Latency ./peer/tests/perf/ || true
+
+test_bench_hotstuff_scalability: test_bench_hotstuff3_scalability test_bench_hotstuff2_scalability test_bench_hotstuff_faulty_scalability
+
+test_bench_hotstuff3_scalability:
+	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff_Nodes_Latency ./peer/tests/perf/ || true
+
+test_bench_hotstuff2_scalability:
+	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff2_Nodes_Latency ./peer/tests/perf/ || true
+
+test_bench_hotstuff_faulty_scalability:
+	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff_Faulty_Nodes_Latency ./peer/tests/perf/ || true
+
 
 
 lint:

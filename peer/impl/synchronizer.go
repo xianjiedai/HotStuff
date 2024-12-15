@@ -19,7 +19,6 @@ import (
 type Synchronizer struct {
 	blockChain hs.BlockChain
 	voteBuffer map[hs.View][]hs.VoteMsg
-	//consensus      hs.Consensus
 	crypto         modules.Crypto
 	leaderRotation modules.LeaderRotation
 	logger         *zerolog.Logger
@@ -40,6 +39,11 @@ type Synchronizer struct {
 	// map of collected timeout messages per view
 	timeouts        map[hs.View]map[hs.ID]hs.TimeoutMsg
 	runLocalTimeOut bool
+
+	//	lastVote should be kept by hotstuff
+	//but to prevent locks from intertwine with each other
+	//we keep lastVote in sync
+	lastVoteHS hs.View
 }
 
 // InitModule initializes the synchronizer.
@@ -66,6 +70,8 @@ func NewSync(viewDuration time.Duration, log *zerolog.Logger) *Synchronizer {
 		timer:    oneShotTimer{time.AfterFunc(0, func() {})}, // dummy timer that will be replaced after start() is called
 
 		timeouts: make(map[hs.View]map[hs.ID]hs.TimeoutMsg),
+
+		lastVoteHS: 0,
 	}
 }
 
@@ -100,7 +106,7 @@ func (n *node) HSstartTimeoutTimer() {
 		// The event loop will execute onLocalTimeout for us.
 		err := n.HSOnLocalTimeout(view)
 		if err != nil {
-			n.log.Warn().Msgf("Local timeoutout call failed: %v", err)
+			n.log.Warn().Msgf("HT ID %v Local timeoutout call failed: %v", n.conf.HotstuffConfiguration.ID, err)
 		}
 	})}
 }
@@ -117,6 +123,8 @@ func (s *Synchronizer) stopTimeoutTimer() {
 // Start starts the synchronizer with the given context.
 func (n *node) SyncronizerStart() error {
 	s := n.hotstuff.synchronizer
+	s.mut.Lock()
+	defer s.mut.Unlock()
 	n.HSstartTimeoutTimer()
 
 	/*
@@ -179,8 +187,8 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 
 	// order of locks is always hotstuff then other modules to prevent deadlocks
 	// need also hotstuff lock to change "stopVoting"
-	n.hotstuff.Lock()
-	defer n.hotstuff.Unlock()
+	//n.hotstuff.Lock()
+	//defer n.hotstuff.Unlock()
 
 	s.mut.Lock()
 	defer s.mut.Unlock()
@@ -212,7 +220,7 @@ func (n *node) HSOnLocalTimeout(viewLocal hs.View) error {
 	s.lastTimeout = &timeoutMsg
 
 	// stop voting for current view
-	n.hotstuff.stopVotingInternal(view)
+	s.stopVotingInternal(view)
 
 	serdeToMsg, err := serde.SerializeTimeoutMsg(timeoutMsg)
 	if err != nil {
@@ -251,7 +259,7 @@ func (n *node) HSOnRemoteTimeout(timeout hs.TimeoutMsg) error {
 	if !verifier.Verify(timeout.ViewSignature, timeout.View.ToBytes()) {
 		return xerrors.Errorf("Signature verification failed")
 	}
-	s.logger.Debug().Msgf("OnRemoteTimeout of %v : %v", n.hotstuff.conf.ID, timeout)
+	s.logger.Debug().Msgf("HT ID %v is in OnRemoteTimeout: %v", n.hotstuff.conf.ID, timeout)
 
 	/*
 		A. timeout from myself:
@@ -311,7 +319,7 @@ func (n *node) HSOnNewView(newView hs.NewViewMsg) error {
 // qc must be either a regular quorum certificate, or a timeout certificate.
 func (n *node) HSAdvanceView(syncInfo hs.SyncInfo) error {
 	s := n.hotstuff.synchronizer
-	s.logger.Debug().Msgf("HT ID %v is calling HSAdvanceView(): %v", n.conf.HotstuffConfiguration.ID, syncInfo)
+	// s.logger.Debug().Msgf("HT ID %v is calling HSAdvanceView(): %v", n.conf.HotstuffConfiguration.ID, syncInfo)
 	s.mut.Lock()
 	defer s.mut.Unlock()
 	return n.hsAdvanceViewInner(syncInfo)
@@ -354,6 +362,8 @@ func (n *node) hsAdvanceViewInner(syncInfo hs.SyncInfo) error {
 		if err != nil {
 			return err
 		}
+		// s.logger.Debug().Msgf("HT ID %v: HighQC updated", n.conf.HotstuffConfiguration.ID)
+
 		// if there is both a TC and a QC, we use the QC if its view is greater or equal to the TC.
 		if qc.View() >= v {
 			v = qc.View()
@@ -376,11 +386,11 @@ func (n *node) hsAdvanceViewInner(syncInfo hs.SyncInfo) error {
 
 	n.HSstartTimeoutTimer()
 
-	s.logger.Debug().Msgf("%d advanced to view %d", n.hotstuff.conf.ID, newView)
+	//s.logger.Debug().Msgf("HT ID %v has advanced to view %d", n.hotstuff.conf.ID, newView)
 
 	leader := s.leaderRotation.GetLeader(newView)
 	if leader == n.hotstuff.conf.ID {
-		s.logger.Debug().Msgf("%d wait for proposing lock", n.hotstuff.conf.ID)
+		//s.logger.Debug().Msgf("HT ID %v is waiting for proposing lock", n.hotstuff.conf.ID)
 		go func() {
 			err := n.Propose(s.SyncInfo())
 			if err != nil {
@@ -431,7 +441,6 @@ func (s *Synchronizer) updateHighQCInner(qc hs.QuorumCert) error {
 
 	if newBlock.View() > s.highQC.View() {
 		s.highQC = qc
-		s.logger.Debug().Msgf("HighQC updated")
 	}
 	return nil
 }
@@ -452,3 +461,25 @@ func (s *Synchronizer) GetAndDeleteReorderedVoteMsgs(view hs.View) []hs.VoteMsg 
 	delete(s.voteBuffer, view)
 	return voteMsgs
 }
+
+
+// getStopVoting ensures that no voting happens in a view earlier than `view`.
+func (s *Synchronizer) GetStopVoting() hs.View {
+	s.mut.Lock()
+	defer s.mut.Unlock()
+	return s.lastVoteHS
+}
+
+
+func (s *Synchronizer) StopVoting(view hs.View) {
+	s.mut.Lock()
+	defer s.mut.Unlock()
+	s.stopVotingInternal(view)
+}
+func (s *Synchronizer) stopVotingInternal(view hs.View) {
+	if s.lastVoteHS < view {
+		s.lastVoteHS = view
+	}
+}
+
+
