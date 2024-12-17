@@ -155,7 +155,7 @@ func (n *node) Stop() error {
 	n.stopMutex.Lock()
 	defer n.stopMutex.Unlock()
 	n.stopRequested = true
-	n.hotstuff.synchronizer.stopTimeoutTimerLock()
+	n.hotstuff.synchronizer.nodeStop = true
 	return nil
 }
 

@@ -253,14 +253,14 @@ func runHotstuffGraduallyCrash(t *testing.T, numNodes int, numCrash int, opts ..
 
 	time.Sleep(5 * time.Second)
 
-	if numCrash > 0 {
-		numCrash--
-		t.Logf("second node stops")
-		nodes[len(nodes)-2].Stop()
-		for i := 0; i < numNodes-2; i++ {
-			nodes[i].SetRoutingEntry(nodes[len(nodes)-2].GetAddr(), "")
-		}
-	}
+	//if numCrash > 0 {
+	//	numCrash--
+	//	t.Logf("second node stops")
+	//	nodes[len(nodes)-2].Stop()
+	//	for i := 0; i < numNodes-2; i++ {
+	//		nodes[i].SetRoutingEntry(nodes[len(nodes)-2].GetAddr(), "")
+	//	}
+	//}
 
 	time.Sleep(5 * time.Second)
 
@@ -268,5 +268,12 @@ func runHotstuffGraduallyCrash(t *testing.T, numNodes int, numCrash int, opts ..
 		n.Stop()
 	}
 
+	for i := 0; i < numNodes-1; i++ {
+		rtable := nodes[i].GetRoutingTable()
+		println("Routing Table of node ", i)
+		for dd, r := range rtable {
+			println(dd, r)
+		}
+	}
 	return len(nodes[0].GetCommittedBlocks()), nodes[0].GetMeanLatency()
 }

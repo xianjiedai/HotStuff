@@ -44,6 +44,8 @@ type Synchronizer struct {
 	//but to prevent locks from intertwine with each other
 	//we keep lastVote in sync
 	lastVoteHS hs.View
+
+	nodeStop bool
 }
 
 // InitModule initializes the synchronizer.
@@ -72,6 +74,7 @@ func NewSync(viewDuration time.Duration, log *zerolog.Logger) *Synchronizer {
 		timeouts: make(map[hs.View]map[hs.ID]hs.TimeoutMsg),
 
 		lastVoteHS: 0,
+		nodeStop:   false,
 	}
 }
 
@@ -97,7 +100,11 @@ func (t oneShotTimer) Stop() bool {
 }
 
 func (n *node) HSstartTimeoutTimer() {
+
 	s := n.hotstuff.synchronizer
+	if s.nodeStop {
+		return
+	}
 	// Store the view in a local variable to avoid calling s.View() in the closure below,
 	// thus avoiding a data race.
 	view := s.currentView
