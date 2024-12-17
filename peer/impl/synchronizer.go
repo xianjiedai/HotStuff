@@ -120,6 +120,12 @@ func (s *Synchronizer) stopTimeoutTimer() {
 	s.timer.Stop()
 }
 
+func (s *Synchronizer) stopTimeoutTimerLock() {
+	//s.mut.Lock()
+	//defer s.mut.Unlock()
+	s.timer.Stop()
+}
+
 // Start starts the synchronizer with the given context.
 func (n *node) SyncronizerStart() error {
 	s := n.hotstuff.synchronizer
@@ -138,7 +144,8 @@ func (n *node) SyncronizerStart() error {
 	// start the initial proposal
 	if view := s.currentView; view == 1 && s.leaderRotation.GetLeader(view) == n.hotstuff.conf.ID {
 		go func() {
-			err := n.Propose(s.SyncInfo())
+
+			err := n.Propose(s.SyncInfo(), n.conf.HotstuffConfiguration.CarshProb)
 			if err != nil {
 				s.logger.Error().Msgf("HT ID %v is calling Start():"+
 					"Failed to Propose at initial of synchronizer: %v", n.conf.HotstuffConfiguration.ID, err)
@@ -392,7 +399,7 @@ func (n *node) hsAdvanceViewInner(syncInfo hs.SyncInfo) error {
 	if leader == n.hotstuff.conf.ID {
 		//s.logger.Debug().Msgf("HT ID %v is waiting for proposing lock", n.hotstuff.conf.ID)
 		go func() {
-			err := n.Propose(s.SyncInfo())
+			err := n.Propose(s.SyncInfo(), n.conf.HotstuffConfiguration.CarshProb)
 			if err != nil {
 				s.logger.Warn().Msgf("HT ID %v is calling Propose: Error in broadcasting Propose message: %v", n.conf.HotstuffConfiguration.ID, err)
 			}
@@ -440,6 +447,7 @@ func (s *Synchronizer) updateHighQCInner(qc hs.QuorumCert) error {
 	}
 
 	if newBlock.View() > s.highQC.View() {
+		s.logger.Debug().Msgf("HighQC updated")
 		s.highQC = qc
 	}
 	return nil

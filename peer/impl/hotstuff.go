@@ -2,6 +2,7 @@ package impl
 
 import (
 	"fmt"
+	"math/rand"
 	"strconv"
 	"sync"
 	"time"
@@ -127,7 +128,13 @@ func (hot *Hotstuff) CommittedBlock() *hs.Block {
 }
 
 // Propose creates a new proposal.
-func (n *node) Propose(cert hs.SyncInfo) error {
+func (n *node) Propose(cert hs.SyncInfo, skipProbability int) error {
+	num := rand.Intn(100)
+	if num < skipProbability {
+		println("HS ID", n.conf.HotstuffConfiguration.ID, " has crashed with probability of", skipProbability)
+		n.log.Info().Msgf("HS ID %v has crashed with probability of %v", n.conf.HotstuffConfiguration.ID, skipProbability)
+		return n.Stop()
+	}
 	hot := n.hotstuff
 
 	// start by waiting the network delay to limit throughput

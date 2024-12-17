@@ -224,6 +224,7 @@ func NewHotstuffTemplate(t *testing.T, n int) []hs.Configuration {
 			NetworkDelay: 100 * time.Microsecond,
 			ViewTimeout:  3 * time.Second,
 			MaxMessages:  0,
+			CarshProb:    0,
 		})
 	}
 	return configs
@@ -339,6 +340,12 @@ func WithPaxosProposerRetry(d time.Duration) Option {
 func WithHotstuffID(id uint32) Option {
 	return func(ct *configTemplate) {
 		ct.hotstuffConfiguration.ID = hs.ID(id)
+	}
+}
+
+func WithHotstuffCrashProb(n int) Option {
+	return func(ct *configTemplate) {
+		ct.hotstuffConfiguration.CarshProb = n
 	}
 }
 

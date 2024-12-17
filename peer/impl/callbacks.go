@@ -158,7 +158,7 @@ func RumorsMessageCallback(n *node) func(msg types.Message, pkt transport.Packet
 		forwardRumors := false
 		for _, r := range rumorMsg.Rumors {
 			localSeq := n.rumorStorage.getVal(r.Origin)
-			n.log.Info().Msgf("%d, Rumor Callback %v used: %t (%d, %d)", n.hotstuff.conf.ID, r, localSeq+1 == r.Sequence, localSeq+1, r.Sequence)
+			//n.log.Info().Msgf("%d, Rumor Callback %v used: %t (%d, %d)", n.hotstuff.conf.ID, r, localSeq+1 == r.Sequence, localSeq+1, r.Sequence)
 			if localSeq+1 != r.Sequence {
 				continue
 			}

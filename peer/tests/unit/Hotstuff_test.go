@@ -1,6 +1,9 @@
 package unit
 
 import (
+	"go.dedis.ch/cs438/peer/hotstuff/serde"
+	"go.dedis.ch/cs438/transport"
+	"go.dedis.ch/cs438/types"
 	"strconv"
 	"testing"
 	"time"
@@ -8,12 +11,13 @@ import (
 	"github.com/stretchr/testify/require"
 	z "go.dedis.ch/cs438/internal/testing"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
-	"go.dedis.ch/cs438/peer/hotstuff/serde"
-	"go.dedis.ch/cs438/transport"
 	"go.dedis.ch/cs438/transport/channel"
-	"go.dedis.ch/cs438/types"
 )
 
+/*
+a proper leader should broadcast a proposal msg and local processit;
+then send a vote msg to the next leader
+*/
 func Test_Hotstuff_LeaderSendProposeMsg(t *testing.T) {
 	leaderID := 0
 
@@ -102,6 +106,9 @@ func Test_Hotstuff2_LeaderSendProposeMsg(t *testing.T) {
 	require.Contains(t, private.Recipients, strconv.Itoa(1))
 }
 
+/*
+active a node without autostart. The node should never send anything
+*/
 func Test_Hotstuff_NonLeaderDoesntSendProposeMsg(t *testing.T) {
 	transp := channel.NewTransport()
 

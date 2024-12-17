@@ -54,6 +54,8 @@ func init() {
 		defaultLevel = zerolog.TraceLevel
 	default:
 		// use default level
+		//defaultLevel = zerolog.Disabled
+
 	}
 }
 
@@ -153,6 +155,7 @@ func (n *node) Stop() error {
 	n.stopMutex.Lock()
 	defer n.stopMutex.Unlock()
 	n.stopRequested = true
+	n.hotstuff.synchronizer.stopTimeoutTimerLock()
 	return nil
 }
 
@@ -853,7 +856,7 @@ func (n *node) mainLoop() {
 	for !n.getStopRequested() {
 		pkt, err := n.conf.Socket.Recv(timeout)
 		if errors.Is(err, transport.TimeoutError(timeout)) {
-			n.log.Debug().Msgf("%d timeout when receiving new packages", n.conf.HotstuffConfiguration.ID)
+			//n.log.Debug().Msgf("%d timeout when receiving new packages", n.conf.HotstuffConfiguration.ID)
 			continue
 		}
 		if err != nil {

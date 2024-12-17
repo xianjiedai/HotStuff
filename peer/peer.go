@@ -116,4 +116,5 @@ type HTTest interface {
 	StartSyncTimer()
 	GetHTStopVote() hs.View
 	CheckSyncTimeoutMap(v hs.View, id hs.ID) bool
+	GetHSViewDuration() time.Duration
 }

@@ -2,6 +2,7 @@ package impl
 
 import (
 	hs "go.dedis.ch/cs438/peer/hotstuff"
+	"time"
 )
 
 // XJ: for test
@@ -83,4 +84,8 @@ func (s *Synchronizer) GetSyncTimeoutMap(v hs.View, id hs.ID) (hs.TimeoutMsg, bo
 	}
 
 	return dd, true
+}
+
+func (n *node) GetHSViewDuration() time.Duration {
+	return n.conf.HotstuffConfiguration.ViewTimeout
 }

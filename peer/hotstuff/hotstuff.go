@@ -80,6 +80,9 @@ type Configuration struct {
 
 	// if MaxMessages = 0 -> run infinitely -> else we only propose MaxMessages total messages
 	MaxMessages int
+
+	// for test only: simulate the case when a leader crash and never recovery
+	CarshProb int
 }
 
 // ----------------------------------------- BLOCKCHAIN ---------------------------------------------------
