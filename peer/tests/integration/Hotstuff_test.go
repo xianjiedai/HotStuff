@@ -7,7 +7,9 @@ import (
 	"github.com/stretchr/testify/require"
 	z "go.dedis.ch/cs438/internal/testing"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
+	"go.dedis.ch/cs438/peer/impl"
 	"go.dedis.ch/cs438/transport/channel"
+	"go.dedis.ch/cs438/transport/udp"
 )
 
 func Test_Hotstuff_Integration_Dummy_Consensus(t *testing.T) {
@@ -453,4 +455,122 @@ func Test_Hotstuff_Integration_Consensus_CrashFault(t *testing.T) {
 		}
 		require.Equal(t, lastHash, lastBlock.Hash())
 	}
+}
+
+func Test_Hotstuff_Node_Churn_TwoChain(t *testing.T) {
+	defaultDelay := time.Millisecond * 100
+
+
+	commits, latency := runHotstuffNodeChurn_useStopStart(t, 4, 1, time.Second * 5, z.WithHotstuffNetworkDelay(defaultDelay), z.WithHotstuffUseTwoChain(false))
+	println(commits, latency)
+}
+
+func runHotstuffNodeChurn_useIncreasedChurnDuration(t *testing.T, numNodes int, maxChurnNodes int, churnDelay time.Duration, opts ...z.Option) (int, time.Duration) {
+	transp := channel.NewTransport()
+	churnInterval := time.Second * 5
+
+	opts = append(opts, z.WithAntiEntropy(time.Second), z.WithHotstuffMaxMessages(0),
+		z.WithAutostart(false), z.WithHotstuffViewTimeout(490*time.Millisecond))
+
+	nodes := make([]z.TestNode, numNodes)
+	hotstuffConf := z.NewHotstuffTemplate(t, numNodes)
+	for i := 0; i < numNodes; i++ {
+		nodes[i] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", i, hotstuffConf, opts...)
+	}
+
+	for _, n1 := range nodes {
+		for _, n2 := range nodes {
+			n1.AddPeer(n2.GetAddr())
+		}
+	}
+
+	for _, n := range nodes {
+		n.Start()
+	}
+
+	time.Sleep(churnInterval)
+
+	prevCommits := 0
+	numChurnNodes := 0
+	for numChurnNodes < maxChurnNodes {
+		time.Sleep(churnInterval)
+
+		newCommits := len(nodes[0].GetCommittedBlocks())
+		println(numChurnNodes, "churn nodes,", churnDelay, "millis delay,", newCommits-prevCommits, "committed blocks")
+		prevCommits = newCommits
+		numChurnNodes++
+	}
+	time.Sleep(churnInterval)
+	newCommits := len(nodes[0].GetCommittedBlocks())
+	println(numChurnNodes, "churn nodes,", churnDelay, "millis delay,", newCommits-prevCommits, "committed blocks")
+
+	for _, n := range nodes {
+		n.Stop()
+	}
+
+	return len(nodes[0].GetCommittedBlocks()), nodes[0].GetMeanLatency()
+
+}
+
+func runHotstuffNodeChurn_useStopStart(t *testing.T, numNodes int, churnNodes int, churnDelay time.Duration, opts ...z.Option) (int, time.Duration) {
+	transp := udp.NewUDP()
+	churnInterval := time.Second * 5
+
+	opts = append(opts, z.WithAntiEntropy(time.Second), z.WithHotstuffMaxMessages(0),
+		z.WithAutostart(false), z.WithHotstuffViewTimeout(490*time.Millisecond))
+
+	nodes := make([]z.TestNode, numNodes)
+	hotstuffConf := z.NewHotstuffTemplate(t, numNodes)
+	for i := 0; i < numNodes; i++ {
+		nodes[i] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", i, hotstuffConf, opts...)
+	}
+
+	for _, n1 := range nodes {
+		for _, n2 := range nodes {
+			n1.AddPeer(n2.GetAddr())
+		}
+	}
+
+	for _, n := range nodes {
+		n.Start()
+	}
+
+	prevCommits := 0
+
+	time.Sleep(churnInterval)
+	newCommits := len(nodes[len(nodes) - 1].GetCommittedBlocks())
+	println(0, "churn nodes,", churnDelay, "millis delay,", newCommits-prevCommits, "committed blocks")
+	require.Greater(t, newCommits - prevCommits, 0)
+	prevCommits = newCommits
+
+	// pause
+	for i := 0; i < churnNodes; i++ {
+		nodes[i].Stop()
+	}
+	println("pause churned")
+	time.Sleep(churnDelay)
+
+	newCommits = len(nodes[len(nodes) - 1].GetCommittedBlocks())
+	println(churnNodes, "churn nodes,", churnDelay, "millis delay,", newCommits-prevCommits, "committed blocks")
+	require.Greater(t, newCommits - prevCommits, 0)
+	prevCommits = newCommits
+
+
+	// resume
+	for i := 0; i < churnNodes; i++ {
+		err := nodes[i].Start()
+		println(err)
+	}
+	println("start churned")
+	time.Sleep(churnInterval)
+
+	newCommits = len(nodes[len(nodes) - 1].GetCommittedBlocks())
+	require.Greater(t, newCommits - prevCommits, 0)
+	println(0, "churn nodes,", churnDelay, "millis delay,", newCommits-prevCommits, "committed blocks")
+
+	for _, n := range nodes {
+		n.Stop()
+	}
+
+	return len(nodes[0].GetCommittedBlocks()), nodes[0].GetMeanLatency()
 }
