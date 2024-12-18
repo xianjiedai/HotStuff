@@ -7,7 +7,6 @@ import (
 	z "go.dedis.ch/cs438/internal/testing"
 	"go.dedis.ch/cs438/peer/hotstuff"
 	"go.dedis.ch/cs438/peer/impl"
-	"go.dedis.ch/cs438/transport/channel"
 	"go.dedis.ch/cs438/transport/udp"
 )
 
@@ -16,6 +15,24 @@ import (
 Performance 1: Performance under a stable leader (throughput vs latency)
 *********************************
 */
+
+func Test_Hotstuff_Nodes_Latency(t *testing.T) {
+	numNodes := []int{2, 3, 4, 8, 12, 16, 20, 24}
+
+	for _, num := range numNodes {
+		commits, latency := runHotstuff(t, num, z.WithHotstuffNetworkDelay(20 * time.Millisecond))
+		t.Logf("nodes: %d, latency: %s, commits: %d", num, latency, commits)
+	}
+}
+
+func Test_Hotstuff2_Nodes_Latency(t *testing.T) {
+	numNodes := []int{2, 3, 4, 8, 12, 16, 20, 24}
+
+	for _, num := range numNodes {
+		commits, latency := runHotstuff(t, num, z.WithHotstuffUseTwoChain(true), z.WithHotstuffNetworkDelay(20 * time.Millisecond))
+		t.Logf("nodes: %d, latency: %s, commits: %d", num, latency, commits)
+	}
+}
 
 func Test_Hotstuff_Throughput_Latency(t *testing.T) {
 	throughput := []time.Duration{500 * time.Millisecond, 200 * time.Millisecond, 50 * time.Millisecond, 20 * time.Millisecond, 10 * time.Millisecond, 2 * time.Millisecond, 0}
@@ -35,12 +52,15 @@ func Test_Hotstuff2_Throughput_Latency(t *testing.T) {
 	}
 }
 
+
+
+
 func runHotstuff(t *testing.T, numNodes int, opts ...z.Option) (int, time.Duration) {
 	//Use this channel only when testing with adversarial network conditions
-	//transp := udp.NewUDP()
+	transp := udp.NewUDP()
 
 	// For Performance tests use this channel
-	transp := channel.NewTransport()
+	//transp := channel.NewTransport()
 
 	opts = append(opts, z.WithAntiEntropy(time.Minute), z.WithHotstuffMaxMessages(0), z.WithAutostart(false))
 
@@ -71,7 +91,7 @@ func runHotstuff(t *testing.T, numNodes int, opts ...z.Option) (int, time.Durati
 
 /*
 *********************************
-Testing 3: The system’s resilience to crash faults at various stages in the protocol is tested
+Testing 3: The system’s resilience to crash faults at various stages in the protocol is tested / Performance in leader failure scenarios
 *********************************
 */
 
@@ -150,7 +170,7 @@ func Test_Hotstuff_2chain_Nodes_Immediately_Crash(t *testing.T) {
 }
 
 func runHotstuffImmediatelyCrash(t *testing.T, numNodes int, faultyNodes int, opts ...z.Option) (int, time.Duration) {
-	transp := channel.NewTransport()
+	transp := udp.NewUDP()
 
 	opts = append(opts, z.WithAntiEntropy(time.Second), z.WithHotstuffMaxMessages(0),
 		z.WithAutostart(false))
@@ -228,8 +248,11 @@ func runHotstuffGraduallyCrash(t *testing.T, numNodes int, numCrash int, opts ..
 }
 
 
-// Throughput for Faulty Leader
-
+/*
+*********************************
+Testing 3: Performance in leader failure scenarios
+*********************************
+*/ 
 func Test_Hotstuff_Throughput_Crashing_Node(t *testing.T) {
 	transp := udp.NewUDP()
 
@@ -238,7 +261,7 @@ func Test_Hotstuff_Throughput_Crashing_Node(t *testing.T) {
 	hotstuffConf := z.NewHotstuffTemplate(t, numNodes)
 	for i := 0; i < numNodes; i++ {
 		nodes[i] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAntiEntropy(time.Second), z.WithHotstuffMaxMessages(0),
-		z.WithAutostart(false), z.WithHotstuffViewTimeout(490*time.Millisecond))
+		z.WithAutostart(false), z.WithHotstuffViewTimeout(500*time.Millisecond))
 	}
 
 	for _, n1 := range nodes {
@@ -246,7 +269,6 @@ func Test_Hotstuff_Throughput_Crashing_Node(t *testing.T) {
 			n1.AddPeer(n2.GetAddr())
 		}
 	}
-
 	for _, n := range nodes {
 		n.Start()
 	}
