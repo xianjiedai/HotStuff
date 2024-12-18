@@ -457,24 +457,27 @@ func Test_Hotstuff_Integration_Consensus_CrashFault(t *testing.T) {
 	}
 }
 
-func Test_Hotstuff_Node_Churn_TwoChain(t *testing.T) {
-	defaultDelay := time.Millisecond * 100
-
-	commits, latency := runHotstuffNodeChurn_useStopStart(t, 4, 1, time.Second * 2, z.WithHotstuffNetworkDelay(defaultDelay))
+// TODO simon: sane logs
+func Test_Hotstuff_Node_Churn(t *testing.T) {
+	commits, latency := runHotstuffNodeChurn_1nodeLeavesAndReenters(t)
+	// t.Logf("number of commits: %v, "", commits, latency)
+	commits, latency = runHotstuffNodeChurn_2nodesLeaveAndReenter(t)
 	println(commits, latency)
 }
 
-func runHotstuffNodeChurn_useStopStart(t *testing.T, numNodes int, churnNodes int, churnDelay time.Duration, opts ...z.Option) (int, time.Duration) {
+// TODO simon: doc
+func runHotstuffNodeChurn_1nodeLeavesAndReenters(t *testing.T) (int, time.Duration) {
 	transp := udp.NewUDP()
-	churnInterval := time.Second * 5
-
-	opts = append(opts, z.WithAntiEntropy(time.Second), z.WithHotstuffMaxMessages(0),
-		z.WithAutostart(false), z.WithHotstuffViewTimeout(500*time.Millisecond))
+	goodTime := time.Second * 10
+	churnTime := time.Second * 2
+	numNodes := 4
 
 	nodes := make([]z.TestNode, numNodes)
 	hotstuffConf := z.NewHotstuffTemplate(t, numNodes)
 	for i := 0; i < numNodes; i++ {
-		nodes[i] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", i, hotstuffConf, opts...)
+		nodes[i] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", i, hotstuffConf,
+			z.WithAntiEntropy(time.Second), z.WithAutostart(false),
+			z.WithHotstuffViewTimeout(500*time.Millisecond), z.WithHotstuffNetworkDelay(time.Millisecond*100))
 	}
 
 	for _, n1 := range nodes {
@@ -488,41 +491,201 @@ func runHotstuffNodeChurn_useStopStart(t *testing.T, numNodes int, churnNodes in
 	}
 
 	prevCommits := 0
+	time.Sleep(goodTime)
 
-	time.Sleep(churnInterval)
-	newCommits := len(nodes[len(nodes) - 1].GetCommittedBlocks())
-	println(0, "churn nodes,", churnDelay, "millis delay,", newCommits-prevCommits, "committed blocks")
-	require.Greater(t, newCommits - prevCommits, 0)
+	newCommits := len(nodes[len(nodes)-1].GetCommittedBlocks())
+	println(0, "churn nodes,", goodTime, "millis delay,", newCommits-prevCommits, "committed blocks")
+	require.Greater(t, newCommits-prevCommits, 0)
 	prevCommits = newCommits
 
 	// pause
-	for i := 0; i < churnNodes; i++ {
-		nodes[i].Stop()
-	}
+	nodes[0].Stop()
 	println("pause churned")
-	time.Sleep(churnDelay)
+	time.Sleep(churnTime)
 
-	newCommits = len(nodes[len(nodes) - 1].GetCommittedBlocks())
-	println(churnNodes, "churn nodes,", churnDelay, "millis delay,", newCommits-prevCommits, "committed blocks")
-	require.Greater(t, newCommits - prevCommits, 0)
+	newCommits = len(nodes[len(nodes)-1].GetCommittedBlocks())
+	println("1 churn nodes,", churnTime, "millis delay,", newCommits-prevCommits, "committed blocks")
+	require.Greater(t, newCommits-prevCommits, 0)
 	prevCommits = newCommits
 
-
 	// resume
-	for i := 0; i < churnNodes; i++ {
-		err := nodes[i].Start()
-		println(err)
-	}
-	println("start churned")
-	time.Sleep(churnInterval)
+	err := nodes[0].Start()
+	println(err)
 
-	newCommits = len(nodes[len(nodes) - 1].GetCommittedBlocks())
-	require.Greater(t, newCommits - prevCommits, 0)
-	println(0, "churn nodes,", churnDelay, "millis delay,", newCommits-prevCommits, "committed blocks")
+	println("start churned")
+	time.Sleep(goodTime)
+
+	newCommits = len(nodes[len(nodes)-1].GetCommittedBlocks())
+	require.Greater(t, newCommits-prevCommits, 0)
+	println(0, "churn nodes,", goodTime, "millis delay,", newCommits-prevCommits, "committed blocks")
 
 	for _, n := range nodes {
 		n.Stop()
 	}
 
+	return len(nodes[0].GetCommittedBlocks()), nodes[0].GetMeanLatency()
+}
+
+// TODO simon: doc
+func runHotstuffNodeChurn_2nodesLeaveAndReenter(t *testing.T) (int, time.Duration) {
+	transp := udp.NewUDP()
+	goodTime := time.Second * 10
+	churnTime := time.Second * 2
+	numNodes := 4
+
+	nodes := make([]z.TestNode, numNodes)
+	hotstuffConf := z.NewHotstuffTemplate(t, numNodes)
+	for i := 0; i < numNodes; i++ {
+		nodes[i] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", i, hotstuffConf,
+			z.WithAntiEntropy(time.Second), z.WithAutostart(false),
+			z.WithHotstuffViewTimeout(500*time.Millisecond), z.WithHotstuffNetworkDelay(time.Millisecond*100))
+	}
+
+	for _, n1 := range nodes {
+		for _, n2 := range nodes {
+			n1.AddPeer(n2.GetAddr())
+		}
+	}
+
+	for _, n := range nodes {
+		n.Start()
+	}
+
+	prevCommits := 0
+	time.Sleep(goodTime)
+
+	newCommits := len(nodes[len(nodes)-1].GetCommittedBlocks())
+	println(0, "churn nodes,", goodTime, "millis delay,", newCommits-prevCommits, "committed blocks")
+	require.Greater(t, newCommits-prevCommits, 10)
+	prevCommits = newCommits
+
+	// pause node 1
+	nodes[0].Stop()
+	println("pause churned")
+	time.Sleep(churnTime)
+	newCommits = len(nodes[len(nodes)-1].GetCommittedBlocks())
+	println("1 churn nodes,", churnTime, "millis delay,", newCommits-prevCommits, "committed blocks")
+	require.Greater(t, newCommits-prevCommits, 0)
+	prevCommits = newCommits
+
+	// pause node 2
+	nodes[1].Stop()
+	time.Sleep(time.Millisecond * 100) // wait for node to stop
+	prevCommits = len(nodes[len(nodes)-1].GetCommittedBlocks())
+	println("pause churned")
+	time.Sleep(churnTime)
+	newCommits = len(nodes[len(nodes)-1].GetCommittedBlocks())
+	println("1 churn nodes,", churnTime, "millis delay,", newCommits-prevCommits, "committed blocks")
+	require.Equal(t, newCommits-prevCommits, 0)
+	prevCommits = newCommits
+
+	// resume both nodes
+	err := nodes[0].Start()
+	if err != nil {
+		println(err)
+	}
+	err = nodes[1].Start()
+	if err != nil {
+		println(err)
+	}
+
+	println("start churned")
+	time.Sleep(goodTime)
+
+	newCommits = len(nodes[len(nodes)-1].GetCommittedBlocks())
+	require.Greater(t, newCommits-prevCommits, 0)
+	println(0, "churn nodes,", goodTime, "millis delay,", newCommits-prevCommits, "committed blocks")
+
+	for _, n := range nodes {
+		n.Stop()
+	}
+
+	return len(nodes[0].GetCommittedBlocks()), nodes[0].GetMeanLatency()
+}
+
+// TODO simon: sane logs
+func Test_Hotstuff_Byzantine(t *testing.T) {
+	// t.Logf("number of commits: %v, "", commits, latency)
+	commits, latency := runHotstuffByzantine_1nodeDoesNotPropose(t)
+	commits, latency = runHotstuffByzantine_1nodeIsForking(t)
+	println(commits, latency)
+}
+
+// TODO simon: doc
+func runHotstuffByzantine_1nodeDoesNotPropose(t *testing.T) (int, time.Duration) {
+	transp := udp.NewUDP()
+	numNodes := 4
+
+	nodes := make([]z.TestNode, numNodes)
+	hotstuffConf := z.NewHotstuffTemplate(t, numNodes)
+	for i := 0; i < numNodes-1; i++ {
+		nodes[i] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", i, hotstuffConf,
+			z.WithAntiEntropy(time.Second), z.WithAutostart(false), z.WithHotstuffMaxMessages(2),
+			z.WithHotstuffViewTimeout(500*time.Millisecond), z.WithHotstuffNetworkDelay(time.Millisecond*100))
+	}
+
+	// byzantine node
+	nodes[3] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", 3, hotstuffConf,
+		z.WithAntiEntropy(time.Second), z.WithAutostart(false), z.WithHotstuffViewTimeout(500*time.Millisecond),
+		z.WithHotstuffNetworkDelay(time.Millisecond*100), z.WithKeepQuiet(true))
+
+	for _, n1 := range nodes {
+		for _, n2 := range nodes {
+			n1.AddPeer(n2.GetAddr())
+		}
+	}
+
+	for _, n := range nodes {
+		n.Start()
+	}
+
+	time.Sleep(time.Second * 3)
+
+	for _, n := range nodes {
+		n.Stop()
+	}
+
+	// TODO simon: move to doc
+	// max (3 * 2) - 3 (3-chain) {node 3 does not propose}
+	require.Equal(t, 3, len(nodes[0].GetCommittedBlocks()))
+	return len(nodes[0].GetCommittedBlocks()), nodes[0].GetMeanLatency()
+}
+
+func runHotstuffByzantine_1nodeIsForking(t *testing.T) (int, time.Duration) {
+	transp := udp.NewUDP()
+	numNodes := 4
+
+	nodes := make([]z.TestNode, numNodes)
+	hotstuffConf := z.NewHotstuffTemplate(t, numNodes)
+	for i := 0; i < numNodes-1; i++ {
+		nodes[i] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", i, hotstuffConf,
+			z.WithAntiEntropy(time.Second), z.WithAutostart(false), z.WithHotstuffMaxMessages(2),
+			z.WithHotstuffViewTimeout(500*time.Millisecond), z.WithHotstuffNetworkDelay(time.Millisecond*100))
+	}
+
+	// byzantine node
+	nodes[3] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", 3, hotstuffConf,
+		z.WithAntiEntropy(time.Second), z.WithAutostart(false), z.WithHotstuffViewTimeout(500*time.Millisecond),
+		z.WithHotstuffNetworkDelay(time.Millisecond*100), z.WithTryFork(true), z.WithHotstuffMaxMessages(2))
+
+	for _, n1 := range nodes {
+		for _, n2 := range nodes {
+			n1.AddPeer(n2.GetAddr())
+		}
+	}
+
+	for _, n := range nodes {
+		n.Start()
+	}
+
+	time.Sleep(time.Second * 3)
+
+	for _, n := range nodes {
+		n.Stop()
+	}
+
+	// TODO simon: move to doc
+	// max (3 * 2) - 3 (3-chain) {node 3 does only propose forks}
+	require.Equal(t, 3, len(nodes[0].GetCommittedBlocks()))
 	return len(nodes[0].GetCommittedBlocks()), nodes[0].GetMeanLatency()
 }
