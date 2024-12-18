@@ -8,10 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"go.dedis.ch/cs438/peer/hotstuff/serde"
-	"go.dedis.ch/cs438/transport"
-	"go.dedis.ch/cs438/types"
-
 	"github.com/stretchr/testify/require"
 	z "go.dedis.ch/cs438/internal/testing"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
