@@ -117,7 +117,7 @@ func PrivateMessageCallback(n *node) func(msg types.Message, pkt transport.Packe
 		_, isRecipient := privateMsg.Recipients[n.conf.Socket.GetAddress()]
 
 		if n.conf.HotstuffConfiguration.Replicas != nil {
-			n.log.Debug().Msgf("%d received msg:%s from:%s for: %v", n.conf.HotstuffConfiguration.ID, privateMsg.Msg.Type, pkt.Header.Source,privateMsg.Recipients)
+			n.log.Debug().Msgf("%d received msg:%s from:%s for: %v", n.conf.HotstuffConfiguration.ID, privateMsg.Msg.Type, pkt.Header.Source, privateMsg.Recipients)
 			hsID := strconv.FormatUint(uint64(n.conf.HotstuffConfiguration.ID), 10)
 			_, isCorrectHSID := privateMsg.Recipients[hsID]
 			isRecipient = isRecipient || isCorrectHSID
@@ -153,7 +153,7 @@ func RumorsMessageCallback(n *node) func(msg types.Message, pkt transport.Packet
 		if !ok {
 			return xerrors.Errorf("wrong message type %T", msg)
 		}
-		
+
 		rumorSource := pkt.Header.Source
 		forwardRumors := false
 		for _, r := range rumorMsg.Rumors {

@@ -145,18 +145,17 @@ func (t *RumorStorage) getVal(key string) uint {
 	return val
 }
 
-
 func (t *RumorStorage) createOwnRumor(origin string, msg transport.Message) types.Rumor {
 	t.Lock()
 	defer t.Unlock()
-	
+
 	_, ok := t.statusMessage[origin]
 	if !ok {
 		// init peer
 		t.rumors[origin] = make(map[uint]types.Rumor)
 		t.statusMessage[origin] = 0
 	}
-	seq := t.statusMessage[origin]+1;
+	seq := t.statusMessage[origin] + 1
 	rumor := types.Rumor{
 		Origin:   origin,
 		Sequence: seq,

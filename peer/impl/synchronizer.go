@@ -17,8 +17,8 @@ import (
 
 // Synchronizer synchronizes replicas to the same view.
 type Synchronizer struct {
-	blockChain hs.BlockChain
-	voteBuffer map[hs.View][]hs.VoteMsg
+	blockChain     hs.BlockChain
+	voteBuffer     map[hs.View][]hs.VoteMsg
 	crypto         modules.Crypto
 	leaderRotation modules.LeaderRotation
 	logger         *zerolog.Logger
@@ -97,7 +97,11 @@ func (t oneShotTimer) Stop() bool {
 }
 
 func (n *node) HSstartTimeoutTimer() {
+
 	s := n.hotstuff.synchronizer
+	if n.getStopRequested() {
+		return
+	}
 	// Store the view in a local variable to avoid calling s.View() in the closure below,
 	// thus avoiding a data race.
 	view := s.currentView
@@ -120,6 +124,7 @@ func (s *Synchronizer) stopTimeoutTimer() {
 	s.timer.Stop()
 }
 
+
 // Start starts the synchronizer with the given context.
 func (n *node) SyncronizerStart() error {
 	s := n.hotstuff.synchronizer
@@ -138,6 +143,7 @@ func (n *node) SyncronizerStart() error {
 	// start the initial proposal
 	if view := s.currentView; view == 1 && s.leaderRotation.GetLeader(view) == n.hotstuff.conf.ID {
 		go func() {
+
 			err := n.Propose(s.SyncInfo())
 			if err != nil {
 				s.logger.Error().Msgf("HT ID %v is calling Start():"+
@@ -440,6 +446,7 @@ func (s *Synchronizer) updateHighQCInner(qc hs.QuorumCert) error {
 	}
 
 	if newBlock.View() > s.highQC.View() {
+		s.logger.Debug().Msgf("HighQC updated")
 		s.highQC = qc
 	}
 	return nil
@@ -462,14 +469,12 @@ func (s *Synchronizer) GetAndDeleteReorderedVoteMsgs(view hs.View) []hs.VoteMsg 
 	return voteMsgs
 }
 
-
 // getStopVoting ensures that no voting happens in a view earlier than `view`.
 func (s *Synchronizer) GetStopVoting() hs.View {
 	s.mut.Lock()
 	defer s.mut.Unlock()
 	return s.lastVoteHS
 }
-
 
 func (s *Synchronizer) StopVoting(view hs.View) {
 	s.mut.Lock()
@@ -481,5 +486,3 @@ func (s *Synchronizer) stopVotingInternal(view hs.View) {
 		s.lastVoteHS = view
 	}
 }
-
-

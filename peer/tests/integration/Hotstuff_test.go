@@ -32,7 +32,7 @@ func Test_Hotstuff_Integration_Dummy_Consensus(t *testing.T) {
 
 	time.Sleep(time.Second * 5)
 
-	// consensus was reached
+	// consensus has reached
 	require.Less(t, hs.View(3), nodes[0].GetSyncView())
 	require.Less(t, hs.View(3), nodes[1].GetSyncView())
 	require.Less(t, hs.View(3), nodes[2].GetSyncView())
@@ -41,7 +41,7 @@ func Test_Hotstuff_Integration_Dummy_Consensus(t *testing.T) {
 	n2Blocks := nodes[1].GetCommittedBlocks()
 	n3Blocks := nodes[2].GetCommittedBlocks()
 
-	// wrong requirement
+	// should have committed
 	require.LessOrEqual(t, 3, len(n1Blocks))
 	require.LessOrEqual(t, 3, len(n2Blocks))
 	require.LessOrEqual(t, 3, len(n3Blocks))
@@ -89,7 +89,7 @@ func Test_Hotstuff_Integration_Eventual_Consensus(t *testing.T) {
 
 	// > Add a new peer: with 3 peers a consensus can now be reached. Node3 has
 	// the heartbeat so it will annonce itself to node1.
-	t.Logf("------------CONNECTION OF NEW NODE-----------------")
+	//t.Logf("------------CONNECTION OF NEW NODE-----------------")
 	nodes[2].AddPeer(nodes[0].GetAddr())
 
 	time.Sleep(10 * time.Second)
@@ -151,7 +151,6 @@ func Test_Hotstuff_Integration_Simple_Consensus(t *testing.T) {
 
 	n1outs := node1.GetOuts()
 	n2outs := node2.GetOuts()
-
 
 	// 1>> Rumor(1):Propose
 
@@ -235,7 +234,6 @@ func Test_Hotstuff_Integration_Simple_Consensus(t *testing.T) {
 	require.Equal(t, block1.Hash(), block2.Parent())
 	require.NotEqual(t, nil, propose.Block.QuorumCert())
 	require.NotEqual(t, nil, propose.AggregateQC)
-
 
 	// see that both comitted
 	n1Blocks := node1.GetCommittedBlocks()
@@ -323,7 +321,6 @@ func Test_Hotstuff_Integration_Zero_Commit(t *testing.T) {
 	require.Equal(t, 0, len(n2Blocks))
 }
 
-
 // Now we run with a total of 4 blocks -> three are in the blockchain when the 4th proposal comes -> EXECUTE
 func Test_Hotstuff_Integration_One_Commit(t *testing.T) {
 	transp := channel.NewTransport()
@@ -351,7 +348,6 @@ func Test_Hotstuff_Integration_One_Commit(t *testing.T) {
 	require.Equal(t, n1Blocks[0].Hash(), n2Blocks[0].Hash())
 }
 
-
 // Stress Test with multiple nodes each proposing multiple messages
 func Test_Hotstuff_Integration_Consensus_Stress_Test(t *testing.T) {
 	numMessages := 4
@@ -362,7 +358,7 @@ func Test_Hotstuff_Integration_Consensus_Stress_Test(t *testing.T) {
 	nodes := make([]z.TestNode, numNodes)
 	hotstuffConf := z.NewHotstuffTemplate(t, numNodes)
 	for i := 0; i < numNodes; i++ {
-		nodes[i] = z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAntiEntropy(500 * time.Millisecond), z.WithHeartbeat(0), z.WithHotstuffMaxMessages(numMessages), z.WithHotstuffNetworkDelay(200 * time.Millisecond))
+		nodes[i] = z.NewHotstuffTestNode(t, studentFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAntiEntropy(500*time.Millisecond), z.WithHeartbeat(0), z.WithHotstuffMaxMessages(numMessages), z.WithHotstuffNetworkDelay(200*time.Millisecond))
 		defer nodes[i].Stop()
 	}
 
@@ -376,10 +372,10 @@ func Test_Hotstuff_Integration_Consensus_Stress_Test(t *testing.T) {
 
 	for _, node := range nodes {
 		blocks := node.GetBlockChain()
-		require.Equal(t, numMessages*numNodes + 1, len(blocks))
+		require.Equal(t, numMessages*numNodes+1, len(blocks))
 		committedBlocks := node.GetCommittedBlocks()
 		// the last three blocks cannot be commited -> -3
-		require.Equal(t, numMessages*numNodes - 3, len(committedBlocks))
+		require.Equal(t, numMessages*numNodes-3, len(committedBlocks))
 	}
 }
 
@@ -405,7 +401,7 @@ func Test_Hotstuff_Integration_Consensus_CrashFault(t *testing.T) {
 
 	time.Sleep(1 * time.Second)
 	t.Log("First node crashed")
-	// Now one node crashes -> it is still possible to 
+	// Now one node crashes -> it is still possible to
 	nodes[numNodes-1].Stop()
 
 	time.Sleep(8 * time.Second)
@@ -416,6 +412,32 @@ func Test_Hotstuff_Integration_Consensus_CrashFault(t *testing.T) {
 
 	time.Sleep(6 * time.Second)
 
+	// it is possible that the remaining two correct nodes have different
+	//number of committed blocks
+	//because one may receive or form a new QC while the other doesn't
+	/*
+		before the second node-crash accident, a leader X of a round M has formed a QC
+		and broadcast a new proposal containing QC of M. Then it crashes.
+		Only one of remaining correct node received the proposal
+		while the other correct node never receive the msg
+		because of anti-antropy mechanism which sends status to a random neighbor
+		and that neighbor could be the crashed nodes.
+		Since the heartbeat mechanism doesn't handle node crash cases
+		(routing table entry of crashed node is not deleted)
+	*/
+	minLen := 0
+	for ind, node := range nodes {
+		// we dont check commited messages for crashed nodes
+		if ind >= numNodes-2 {
+			break
+		}
+		blocks := node.GetCommittedBlocks()
+		if minLen == 0 || minLen > len(blocks) {
+			minLen = len(blocks)
+		}
+		println("node:", ind, " has commited blocks of length:", len(blocks))
+
+	}
 	lastHash := hs.Hash{}
 	for ind, node := range nodes {
 		// we dont check commited messages for crashed nodes
@@ -425,7 +447,7 @@ func Test_Hotstuff_Integration_Consensus_CrashFault(t *testing.T) {
 
 		blocks := node.GetCommittedBlocks()
 		require.LessOrEqual(t, 1, len(blocks))
-		lastBlock := blocks[len(blocks)-1]
+		lastBlock := blocks[minLen-1]
 		if lastHash == (hs.Hash{}) {
 			lastHash = lastBlock.Hash()
 		}
