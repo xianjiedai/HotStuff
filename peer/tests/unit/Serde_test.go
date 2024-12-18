@@ -21,8 +21,8 @@ func Test_Serde_ProposeMsg(t *testing.T) {
 	require.NoError(t, err)
 	block := hs.NewBlock(hs.GetGenesis().Hash(), qc, "TEST_CMD", hs.View(1), hs.ID(0))
 	proposeMsg := hs.ProposeMsg{
-		ID: hs.ID(3),
-		Block: block,
+		ID:          hs.ID(3),
+		Block:       block,
 		AggregateQC: nil,
 	}
 	serdeProposeMsg, err := serde.SerializeProposeMsg(proposeMsg)
@@ -44,8 +44,6 @@ func Test_Serde_ProposeMsg(t *testing.T) {
 	require.Nil(t, deserdeProposeMsg.AggregateQC)
 }
 
-
-
 func Test_Serde_VoteMsg(t *testing.T) {
 
 	// to serialized msg
@@ -59,12 +57,12 @@ func Test_Serde_VoteMsg(t *testing.T) {
 	require.NoError(t, err)
 
 	voteMsg := hs.VoteMsg{
-		ID: hs.ID(3),
+		ID:          hs.ID(3),
 		PartialCert: cert,
-		View: 1,
+		View:        1,
 	}
 	serdeVoteMsg, err := serde.SerializeVoteMsg(voteMsg)
-	require.NoError(t, err) // TODO: This one gives an error
+	require.NoError(t, err)
 
 	// json marshal, unmarshal
 	serialized, err := json.Marshal(serdeVoteMsg)
@@ -81,7 +79,6 @@ func Test_Serde_VoteMsg(t *testing.T) {
 	require.Equal(t, voteMsg.PartialCert.Signer(), deserdeVoteMsg.PartialCert.Signer())
 	require.Equal(t, voteMsg.PartialCert.Signature().ToBytes(), deserdeVoteMsg.PartialCert.Signature().ToBytes())
 }
-
 
 func Test_Serde_TimeoutMsg(t *testing.T) {
 
@@ -104,7 +101,7 @@ func Test_Serde_TimeoutMsg(t *testing.T) {
 	}
 
 	serdeTimeoutMsg, err := serde.SerializeTimeoutMsg(timeoutMsg)
-	require.NoError(t, err) //TODO there is an error
+	require.NoError(t, err)
 	// json marshal, unmarshal
 	serialized, err := json.Marshal(serdeTimeoutMsg)
 	require.NoError(t, err)
@@ -121,7 +118,6 @@ func Test_Serde_TimeoutMsg(t *testing.T) {
 	require.Equal(t, timeoutMsg.ViewSignature.ToBytes(), deserdeTimeoutMsg.ViewSignature.ToBytes())
 }
 
-
 func Test_Serde_NewViewMsg(t *testing.T) {
 
 	// to serialized msg
@@ -130,12 +126,12 @@ func Test_Serde_NewViewMsg(t *testing.T) {
 	node := z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", 1, hotstuffConf, z.WithAutostart(false))
 
 	newViewMsp := hs.NewViewMsg{
-		ID:            hs.ID(3),
-		SyncInfo:      hs.NewSyncInfo().WithQC(node.GetSyncHighQC()).WithTC(node.GetSyncHighTC()),
+		ID:       hs.ID(3),
+		SyncInfo: hs.NewSyncInfo().WithQC(node.GetSyncHighQC()).WithTC(node.GetSyncHighTC()),
 	}
 
 	serdeNewViewMsg, err := serde.SerializeNewViewMsg(newViewMsp)
-	require.NoError(t, err) //TODO there is an error
+	require.NoError(t, err)
 	// json marshal, unmarshal
 	serialized, err := json.Marshal(serdeNewViewMsg)
 	require.NoError(t, err)
@@ -144,7 +140,6 @@ func Test_Serde_NewViewMsg(t *testing.T) {
 
 	// to deserialized msg
 	deserdeNewViewMsg := serde.DeserializeNewViewMsg(serdeNewViewMsgRecover)
-
 
 	mAQ, ok := newViewMsp.SyncInfo.AggQC()
 	require.Equal(t, false, ok)
@@ -155,7 +150,6 @@ func Test_Serde_NewViewMsg(t *testing.T) {
 	require.Equal(t, false, ok)
 	dQC, _ := deserdeNewViewMsg.SyncInfo.QC()
 	dTC, _ := deserdeNewViewMsg.SyncInfo.TC()
-
 
 	require.Equal(t, newViewMsp.ID, deserdeNewViewMsg.ID)
 	require.Equal(t, mAQ, dAQ)

@@ -221,10 +221,11 @@ func NewHotstuffTemplate(t *testing.T, n int) []hs.Configuration {
 			Replicas:    replicas,
 			UseTwoChain: false,
 
-			NetworkDelay: 100 * time.Microsecond,
+			NetworkDelay: 100 * time.Millisecond,
 			ViewTimeout:  3 * time.Second,
 			MaxMessages:  0,
-			CarshProb:    0,
+			TryFork:      false,
+			KeepQuiet:    false,
 		})
 	}
 	return configs
@@ -343,12 +344,6 @@ func WithHotstuffID(id uint32) Option {
 	}
 }
 
-func WithHotstuffCrashProb(n int) Option {
-	return func(ct *configTemplate) {
-		ct.hotstuffConfiguration.CarshProb = n
-	}
-}
-
 func WithHotstuffN(n int) Option {
 	return func(ct *configTemplate) {
 		ct.hotstuffConfiguration.N = n
@@ -382,6 +377,18 @@ func WithHotstuffViewTimeout(viewDuration time.Duration) Option {
 func WithHotstuffMaxMessages(maxMessages int) Option {
 	return func(ct *configTemplate) {
 		ct.hotstuffConfiguration.MaxMessages = maxMessages
+	}
+}
+
+func WithKeepQuiet(keepQuiet bool) Option {
+	return func(ct *configTemplate) {
+		ct.hotstuffConfiguration.KeepQuiet = keepQuiet
+	}
+}
+
+func WithTryFork(tryFork bool) Option {
+	return func(ct *configTemplate) {
+		ct.hotstuffConfiguration.TryFork = tryFork
 	}
 }
 

@@ -44,8 +44,6 @@ type Synchronizer struct {
 	//but to prevent locks from intertwine with each other
 	//we keep lastVote in sync
 	lastVoteHS hs.View
-
-	nodeStop bool
 }
 
 // InitModule initializes the synchronizer.
@@ -74,7 +72,6 @@ func NewSync(viewDuration time.Duration, log *zerolog.Logger) *Synchronizer {
 		timeouts: make(map[hs.View]map[hs.ID]hs.TimeoutMsg),
 
 		lastVoteHS: 0,
-		nodeStop:   false,
 	}
 }
 
@@ -102,7 +99,7 @@ func (t oneShotTimer) Stop() bool {
 func (n *node) HSstartTimeoutTimer() {
 
 	s := n.hotstuff.synchronizer
-	if s.nodeStop {
+	if n.getStopRequested() {
 		return
 	}
 	// Store the view in a local variable to avoid calling s.View() in the closure below,
@@ -127,12 +124,6 @@ func (s *Synchronizer) stopTimeoutTimer() {
 	s.timer.Stop()
 }
 
-func (s *Synchronizer) stopTimeoutTimerLock() {
-	//s.mut.Lock()
-	//defer s.mut.Unlock()
-	s.timer.Stop()
-}
-
 // Start starts the synchronizer with the given context.
 func (n *node) SyncronizerStart() error {
 	s := n.hotstuff.synchronizer
@@ -152,7 +143,7 @@ func (n *node) SyncronizerStart() error {
 	if view := s.currentView; view == 1 && s.leaderRotation.GetLeader(view) == n.hotstuff.conf.ID {
 		go func() {
 
-			err := n.Propose(s.SyncInfo(), n.conf.HotstuffConfiguration.CarshProb)
+			err := n.Propose(s.SyncInfo())
 			if err != nil {
 				s.logger.Error().Msgf("HT ID %v is calling Start():"+
 					"Failed to Propose at initial of synchronizer: %v", n.conf.HotstuffConfiguration.ID, err)
@@ -406,7 +397,7 @@ func (n *node) hsAdvanceViewInner(syncInfo hs.SyncInfo) error {
 	if leader == n.hotstuff.conf.ID {
 		//s.logger.Debug().Msgf("HT ID %v is waiting for proposing lock", n.hotstuff.conf.ID)
 		go func() {
-			err := n.Propose(s.SyncInfo(), n.conf.HotstuffConfiguration.CarshProb)
+			err := n.Propose(s.SyncInfo())
 			if err != nil {
 				s.logger.Warn().Msgf("HT ID %v is calling Propose: Error in broadcasting Propose message: %v", n.conf.HotstuffConfiguration.ID, err)
 			}

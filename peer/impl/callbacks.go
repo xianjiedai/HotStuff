@@ -652,7 +652,7 @@ func sendRumorsToRandomAndWaitForAck(n *node, pkt transport.Packet) {
 			if !ok {
 				n.log.Warn().Msgf("%-15s: error sampling random neighbour: %v", n.conf.Socket.GetAddress(), neighAddr)
 			}
-			n.log.Warn().Msgf("%-15s: forward to random neigh %v", n.conf.Socket.GetAddress(), neighAddr)
+			// n.log.Warn().Msgf("%-15s: forward to random neigh %v", n.conf.Socket.GetAddress(), neighAddr)
 			continue
 		}
 

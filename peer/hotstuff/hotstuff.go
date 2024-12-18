@@ -29,6 +29,7 @@ type BlockChain interface {
 	GetBlockChain() map[Hash]*Block
 	GetCommittedBlocks() []Block
 	GetMeanLatency() time.Duration
+	GetAllLatencies() (map[Hash]time.Time, map[Hash]time.Duration)
 }
 
 type HotstuffConsensus interface {
@@ -46,6 +47,7 @@ type HotstuffConsensus interface {
 	GetBlockChain() map[Hash]*Block
 	GetCommittedBlocks() []Block
 	GetMeanLatency() time.Duration
+	GetAllLatencies() (map[Hash]time.Time, map[Hash]time.Duration)
 }
 
 // Replica represents a remote replica participating in the consensus protocol.
@@ -81,8 +83,11 @@ type Configuration struct {
 	// if MaxMessages = 0 -> run infinitely -> else we only propose MaxMessages total messages
 	MaxMessages int
 
-	// for test only: simulate the case when a leader crash and never recovery
-	CarshProb int
+	// When proposing try forking -> simulate Byzantine behaviour
+	TryFork bool
+
+	// When proposing ingore -> simulate Byzantine behaviour
+	KeepQuiet bool
 }
 
 // ----------------------------------------- BLOCKCHAIN ---------------------------------------------------
@@ -194,4 +199,21 @@ func (store *Store) GetMeanLatency() time.Duration {
 		meanDuration += duration
 	}
 	return meanDuration / time.Duration(len(store.committedBlocks))
+}
+
+func (store *Store) GetAllLatencies() (map[Hash]time.Time, map[Hash]time.Duration) {
+	store.Lock()
+	defer store.Unlock()
+
+	startTime := make(map[Hash]time.Time)
+	durationTime := make(map[Hash]time.Duration)
+	for key, val := range store.uncommittedBlocks {
+		startTime[key] = val
+	}
+
+	for key, val := range store.committedBlocks {
+		durationTime[key] = val
+	}
+
+	return startTime, durationTime
 }

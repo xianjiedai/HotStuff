@@ -65,7 +65,7 @@ test_bench_hw3_consensus:
 	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_HW3_BenchmarkConsensus -v -count 1 --tags=performance -benchtime=${BENCHTIME} ./peer/tests/perf/ || true
 
 
-test_bench_hotstuff: test_bench_hotstuff_throughput test_bench_hotstuff_scalability
+test_bench_hotstuff: test_bench_hotstuff_throughput test_bench_hotstuff_scalability test_bench_hotstuff_leader_failure
 
 
 test_bench_hotstuff_throughput: test_bench_hotstuff3_throughput test_bench_hotstuff2_throughput
@@ -78,7 +78,7 @@ test_bench_hotstuff2_throughput:
 
 
 
-test_bench_hotstuff_scalability: test_bench_hotstuff3_scalability test_bench_hotstuff2_scalability test_bench_hotstuff_faulty_scalability
+test_bench_hotstuff_scalability: test_bench_hotstuff3_scalability test_bench_hotstuff2_scalability
 
 test_bench_hotstuff3_scalability:
 	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff_Nodes_Latency ./peer/tests/perf/ || true
@@ -86,8 +86,22 @@ test_bench_hotstuff3_scalability:
 test_bench_hotstuff2_scalability:
 	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff2_Nodes_Latency ./peer/tests/perf/ || true
 
-test_bench_hotstuff_faulty_scalability:
-	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff_Faulty_Nodes_Latency ./peer/tests/perf/ || true
+
+test_bench_hotstuff_leader_failure: test_bench_hotstuff_crashing_node test_bench_hotstuff3_gradually test_bench_hotstuff2_gradually test_bench_hotstuff3_immediately test_bench_hotstuff2_immediately
+
+
+test_bench_hotstuff_crashing_node:
+	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff_Throughput_Crashing_Node ./peer/tests/perf/ || true
+
+test_bench_hotstuff3_gradually:
+	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff_Nodes_Gradually_Crash ./peer/tests/perf/ || true
+test_bench_hotstuff2_gradually:
+	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff_2chain_Nodes_Gradually_Crash ./peer/tests/perf/ || true
+
+test_bench_hotstuff3_immediately:
+	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff_2chain_Nodes_Immediately_Crash ./peer/tests/perf/ || true
+test_bench_hotstuff2_immediately:
+	@GLOG=no go test -v ${JSONIFY} -timeout 12m -run Test_Hotstuff_Nodes_Immediately_Crash ./peer/tests/perf/ || true
 
 
 

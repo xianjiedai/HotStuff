@@ -8,6 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"go.dedis.ch/cs438/peer/hotstuff/serde"
+	"go.dedis.ch/cs438/transport"
+	"go.dedis.ch/cs438/types"
+
 	"github.com/stretchr/testify/require"
 	z "go.dedis.ch/cs438/internal/testing"
 	hs "go.dedis.ch/cs438/peer/hotstuff"
@@ -174,7 +178,6 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 
 	n1Outs := follower.GetOuts()
 
-	// TODO: Currently no response since the follower fails handling the packet
 	require.Equal(t, 1, len(n1Outs))
 
 	rumor := z.GetRumor(t, n1Outs[0].Msg)
@@ -185,7 +188,6 @@ func Test_Hotstuff_FollowerRespondsWithVote(t *testing.T) {
 	// require.Equal(t, hs.View(1), vote.View)
 	cert := vote.PartialCert
 	require.Equal(t, proposeMsg.Block.Hash(), cert.BlockHash())
-	// TODO: Verify signature
 	require.Equal(t, hs.ID(1), cert.Signer())
 
 	// view is still at one since the follower did not receive a quorum
@@ -452,31 +454,3 @@ func sendVoteMsg(t *testing.T, fromNode z.TestNode, fromId hs.ID, toNode z.TestN
 	err = socket.Send(toNode.GetAddr(), packet, 0)
 	require.NoError(t, err)
 }
-
-/*
-
-func Test_Hotstuff_SendProposeMsg(t *testing.T) {
-	transp := channel.NewTransport()
-
-	nrNodes := 2
-	nodes := make([]z.TestNode, nrNodes)
-	hotstuffConf := z.NewHotstuffTemplate(t, nrNodes)
-	for i := 0; i < nrNodes; i++ {
-		nodes[i] = z.NewHotstuffTestNode(t, peerFac, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAutostart(false))
-	}
-
-	node1 := nodes[0]
-	node2 := nodes[1]
-
-	node1.AddPeer(node2.GetAddr())
-
-	node1.Start()
-	defer node1.Stop()
-	node2.Start()
-	defer node2.Stop()
-
-}
-
-*/
-
-// TODO implement other unit tests

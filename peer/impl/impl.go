@@ -23,7 +23,7 @@ import (
 )
 
 var (
-	defaultLevel = zerolog.DebugLevel //zerolog.NoLevel
+	defaultLevel = zerolog.InfoLevel //zerolog.NoLevel
 
 	logout = zerolog.ConsoleWriter{
 		Out:        os.Stdout,
@@ -138,6 +138,7 @@ type node struct {
 //////////////////// peer.Service ////////////////////
 
 func (n *node) Start() error {
+	n.stopRequested = false
 	if n.isRunning {
 		return xerrors.Errorf("%-15s: node is already running", n.conf.Socket.GetAddress())
 	}
@@ -155,7 +156,6 @@ func (n *node) Stop() error {
 	n.stopMutex.Lock()
 	defer n.stopMutex.Unlock()
 	n.stopRequested = true
-	n.hotstuff.synchronizer.nodeStop = true
 	return nil
 }
 
@@ -893,7 +893,7 @@ func (n *node) antiEntropyFunc() {
 		return
 	}
 	_, err := n.SendStatusToRandomNeighbour("...")
-	for {
+	for !n.stopRequested {
 		if err != nil {
 			n.log.Warn().Msgf("error sending local status: %v", err)
 		}
@@ -908,7 +908,7 @@ func (n *node) heartbeatFunc() {
 		return
 	}
 
-	for {
+	for !n.stopRequested {
 		heartbeatTransport, errMarshal := n.conf.MessageRegistry.MarshalMessage(&types.EmptyMessage{})
 		if errMarshal != nil {
 			n.log.Error().Msgf("error marshalling heartbeat: %v", errMarshal)
