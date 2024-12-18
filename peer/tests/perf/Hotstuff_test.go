@@ -7,6 +7,7 @@ import (
 	z "go.dedis.ch/cs438/internal/testing"
 	"go.dedis.ch/cs438/peer/impl"
 	"go.dedis.ch/cs438/transport/channel"
+	"go.dedis.ch/cs438/transport/udp"
 )
 
 /*
@@ -73,7 +74,6 @@ Testing 3: The system’s resilience to crash faults at various stages in the pr
 *********************************
 */
 
-// TODO: HotStuff Stops when a node crashes
 //stop after 5 seconds, and keep running for another 10 seconds, but the committed bocks stop increasing
 //after the first node stops.
 /*
@@ -180,7 +180,7 @@ func runHotstuffImmediatelyCrash(t *testing.T, numNodes int, faultyNodes int, op
 }
 
 func runHotstuffGraduallyCrash(t *testing.T, numNodes int, numCrash int, opts ...z.Option) (int, time.Duration) {
-	transp := channel.NewTransport()
+	transp := udp.NewUDP()
 
 	opts = append(opts, z.WithAntiEntropy(time.Second), z.WithHotstuffMaxMessages(0),
 		z.WithAutostart(false), z.WithHotstuffViewTimeout(490*time.Millisecond))
@@ -207,21 +207,14 @@ func runHotstuffGraduallyCrash(t *testing.T, numNodes int, numCrash int, opts ..
 		numCrash--
 		t.Logf("first node stops")
 		nodes[len(nodes)-1].Stop()
-		for i := 0; i < numNodes-1; i++ {
-			nodes[i].SetRoutingEntry(nodes[len(nodes)-1].GetAddr(), "")
-		}
 	}
 
 	time.Sleep(5 * time.Second)
 
-	//if numCrash > 0 {
-	//	numCrash--
-	//	t.Logf("second node stops")
-	//	nodes[len(nodes)-2].Stop()
-	//	for i := 0; i < numNodes-2; i++ {
-	//		nodes[i].SetRoutingEntry(nodes[len(nodes)-2].GetAddr(), "")
-	//	}
-	//}
+	if numCrash > 0 {
+		numCrash--
+		nodes[len(nodes)-2].Stop()
+	}
 
 	time.Sleep(5 * time.Second)
 

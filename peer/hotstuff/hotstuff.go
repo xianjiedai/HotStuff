@@ -80,6 +80,13 @@ type Configuration struct {
 
 	// if MaxMessages = 0 -> run infinitely -> else we only propose MaxMessages total messages
 	MaxMessages int
+
+
+	// When proposing try forking -> simulate Byzantine behaviour
+	TryFork bool
+
+	// When proposing ingore -> simulate Byzantine behaviour
+	KeepQuiet bool
 }
 
 // ----------------------------------------- BLOCKCHAIN ---------------------------------------------------

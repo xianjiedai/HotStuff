@@ -155,11 +155,26 @@ func (n *node) Propose(cert hs.SyncInfo) error {
 
 	// The propose Ruler can be used to simulate byzantine behaviour
 	var proposal hs.ProposeMsg
-	if proposer, ok := hot.chainedHS.(ProposeRuler); ok {
-		proposal, ok = proposer.ProposeRule(cert, cmd)
+	if hot.conf.KeepQuiet {
+		// We dont do anything to simulate Byzantine behaviour
+		return nil
+		
+	}else if hot.conf.TryFork {
+		// Try to propose the new message with the wrong parent to simulate Byzantine behaviour
+		parent, ok := hot.blockChain.LocalGet(qc.BlockHash())
 		if !ok {
-			hot.log.Debug().Msg("Propose: No block")
+			// if we dont find a parent we do nothing
 			return nil
+		}
+		proposal = hs.ProposeMsg{
+			ID: hot.conf.ID,
+			Block: hs.NewBlock(
+				parent.Parent(),
+				qc,
+				cmd,
+				hot.synchronizer.View(),
+				hot.conf.ID,
+			),
 		}
 	} else {
 		proposal = hs.ProposeMsg{
@@ -436,12 +451,6 @@ type Rules interface {
 	Init(log zerolog.Logger, blkChain hs.BlockChain, synchronizer *Synchronizer)
 }
 
-// ProposeRuler is an optional interface that adds a ProposeRule method.
-// This allows implementors to specify how new blocks are created.
-type ProposeRuler interface {
-	// ProposeRule creates a new proposal.
-	ProposeRule(cert hs.SyncInfo, cmd hs.Command) (proposal hs.ProposeMsg, ok bool)
-}
 
 type ChainedHotStuff struct {
 	blockChain      hs.BlockChain
