@@ -23,7 +23,7 @@ import (
 )
 
 var (
-	defaultLevel = zerolog.DebugLevel //zerolog.NoLevel
+	defaultLevel = zerolog.InfoLevel //zerolog.NoLevel
 
 	logout = zerolog.ConsoleWriter{
 		Out:        os.Stdout,

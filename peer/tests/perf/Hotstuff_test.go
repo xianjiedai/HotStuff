@@ -5,6 +5,7 @@ import (
 	"time"
 
 	z "go.dedis.ch/cs438/internal/testing"
+	"go.dedis.ch/cs438/peer/hotstuff"
 	"go.dedis.ch/cs438/peer/impl"
 	"go.dedis.ch/cs438/transport/channel"
 	"go.dedis.ch/cs438/transport/udp"
@@ -222,12 +223,76 @@ func runHotstuffGraduallyCrash(t *testing.T, numNodes int, numCrash int, opts ..
 		n.Stop()
 	}
 
-	for i := 0; i < numNodes-1; i++ {
-		rtable := nodes[i].GetRoutingTable()
-		println("Routing Table of node ", i)
-		for dd, r := range rtable {
-			println(dd, r)
+	
+	return len(nodes[0].GetCommittedBlocks()), nodes[0].GetMeanLatency()
+}
+
+
+// Throughput for Faulty Leader
+
+func Test_Hotstuff_Throughput_Crashing_Node(t *testing.T) {
+	transp := udp.NewUDP()
+
+	numNodes := 4
+	nodes := make([]z.TestNode, numNodes)
+	hotstuffConf := z.NewHotstuffTemplate(t, numNodes)
+	for i := 0; i < numNodes; i++ {
+		nodes[i] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAntiEntropy(time.Second), z.WithHotstuffMaxMessages(0),
+		z.WithAutostart(false), z.WithHotstuffViewTimeout(490*time.Millisecond))
+	}
+
+	for _, n1 := range nodes {
+		for _, n2 := range nodes {
+			n1.AddPeer(n2.GetAddr())
 		}
 	}
-	return len(nodes[0].GetCommittedBlocks()), nodes[0].GetMeanLatency()
+
+	for _, n := range nodes {
+		n.Start()
+	}
+
+	startTime := time.Now()
+	time.Sleep(30 * time.Second)
+	nodes[len(nodes)-1].Stop()
+	timeOfStop := time.Now()
+
+	println("stopping on:", timeOfStop.String())
+
+
+	time.Sleep(30 * time.Second)
+
+	for _, n := range nodes {
+		n.Stop()
+	}
+	start, duration := nodes[0].GetAllLatencies()
+
+	currentInterval := startTime
+	intervalDuration := time.Second
+	for i := 0; i < 60;i++ {
+		thr := getThroughputPerInterval(start, duration, currentInterval, intervalDuration)
+		nextInterval := currentInterval.Add(intervalDuration)
+		if currentInterval.Before(timeOfStop) && timeOfStop.Before(nextInterval) {
+			print("| ")
+		}
+		currentInterval = currentInterval.Add(intervalDuration)
+		print(thr, " ")
+	}
+
+
+}
+
+
+func getThroughputPerInterval(startMap map[hotstuff.Hash]time.Time, durationMap map[hotstuff.Hash]time.Duration, intervalStart time.Time, intervalDuration time.Duration) int {
+	count := 0
+	for hash, start := range startMap {
+		duration, ok := durationMap[hash]
+		if !ok {
+			continue
+		}
+		end := start.Add(duration)
+		if intervalStart.Before(end) && end.Before(intervalStart.Add(intervalDuration)) {
+			count++
+		}
+	}
+	return int(float64(count) / intervalDuration.Seconds())
 }

@@ -460,8 +460,7 @@ func Test_Hotstuff_Integration_Consensus_CrashFault(t *testing.T) {
 func Test_Hotstuff_Node_Churn_TwoChain(t *testing.T) {
 	defaultDelay := time.Millisecond * 100
 
-
-	commits, latency := runHotstuffNodeChurn_useStopStart(t, 4, 1, time.Second * 5, z.WithHotstuffNetworkDelay(defaultDelay), z.WithHotstuffUseTwoChain(false))
+	commits, latency := runHotstuffNodeChurn_useStopStart(t, 4, 1, time.Second * 2, z.WithHotstuffNetworkDelay(defaultDelay))
 	println(commits, latency)
 }
 
@@ -470,7 +469,7 @@ func runHotstuffNodeChurn_useStopStart(t *testing.T, numNodes int, churnNodes in
 	churnInterval := time.Second * 5
 
 	opts = append(opts, z.WithAntiEntropy(time.Second), z.WithHotstuffMaxMessages(0),
-		z.WithAutostart(false), z.WithHotstuffViewTimeout(490*time.Millisecond))
+		z.WithAutostart(false), z.WithHotstuffViewTimeout(500*time.Millisecond))
 
 	nodes := make([]z.TestNode, numNodes)
 	hotstuffConf := z.NewHotstuffTemplate(t, numNodes)
