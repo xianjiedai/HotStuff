@@ -223,7 +223,7 @@ func runHotstuffGraduallyCrash(t *testing.T, numNodes int, numCrash int, opts ..
 		n.Stop()
 	}
 
-	
+
 	return len(nodes[0].GetCommittedBlocks()), nodes[0].GetMeanLatency()
 }
 

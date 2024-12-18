@@ -221,7 +221,7 @@ func NewHotstuffTemplate(t *testing.T, n int) []hs.Configuration {
 			Replicas:    replicas,
 			UseTwoChain: false,
 
-			NetworkDelay: 100 * time.Microsecond,
+			NetworkDelay: 100 * time.Millisecond,
 			ViewTimeout:  3 * time.Second,
 			MaxMessages:  0,
 			TryFork: false,
