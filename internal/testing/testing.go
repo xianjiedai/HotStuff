@@ -224,6 +224,8 @@ func NewHotstuffTemplate(t *testing.T, n int) []hs.Configuration {
 			NetworkDelay: 100 * time.Microsecond,
 			ViewTimeout:  3 * time.Second,
 			MaxMessages:  0,
+			TryFork: false,
+			KeepQuiet: false,
 		})
 	}
 	return configs
@@ -375,6 +377,18 @@ func WithHotstuffViewTimeout(viewDuration time.Duration) Option {
 func WithHotstuffMaxMessages(maxMessages int) Option {
 	return func(ct *configTemplate) {
 		ct.hotstuffConfiguration.MaxMessages = maxMessages
+	}
+}
+
+func WithKeepQuiet(keepQuiet bool) Option {
+	return func(ct *configTemplate) {
+		ct.hotstuffConfiguration.KeepQuiet = keepQuiet
+	}
+}
+
+func WithTryFork(tryFork bool) Option {
+	return func(ct *configTemplate) {
+		ct.hotstuffConfiguration.TryFork = tryFork
 	}
 }
 

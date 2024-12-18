@@ -64,7 +64,7 @@ func Test_Serde_VoteMsg(t *testing.T) {
 		View: 1,
 	}
 	serdeVoteMsg, err := serde.SerializeVoteMsg(voteMsg)
-	require.NoError(t, err) // TODO: This one gives an error
+	require.NoError(t, err)
 
 	// json marshal, unmarshal
 	serialized, err := json.Marshal(serdeVoteMsg)
@@ -104,7 +104,7 @@ func Test_Serde_TimeoutMsg(t *testing.T) {
 	}
 
 	serdeTimeoutMsg, err := serde.SerializeTimeoutMsg(timeoutMsg)
-	require.NoError(t, err) //TODO there is an error
+	require.NoError(t, err)
 	// json marshal, unmarshal
 	serialized, err := json.Marshal(serdeTimeoutMsg)
 	require.NoError(t, err)
@@ -135,7 +135,7 @@ func Test_Serde_NewViewMsg(t *testing.T) {
 	}
 
 	serdeNewViewMsg, err := serde.SerializeNewViewMsg(newViewMsp)
-	require.NoError(t, err) //TODO there is an error
+	require.NoError(t, err)
 	// json marshal, unmarshal
 	serialized, err := json.Marshal(serdeNewViewMsg)
 	require.NoError(t, err)
