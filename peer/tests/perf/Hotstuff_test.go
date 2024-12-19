@@ -20,7 +20,7 @@ func Test_Hotstuff_Nodes_Latency(t *testing.T) {
 	numNodes := []int{2, 3, 4, 8, 12, 16, 20, 24}
 
 	for _, num := range numNodes {
-		commits, latency := runHotstuff(t, num, z.WithHotstuffNetworkDelay(20 * time.Millisecond))
+		commits, latency := runHotstuff(t, num, z.WithHotstuffNetworkDelay(50 * time.Millisecond))
 		t.Logf("nodes: %d, latency: %s, commits: %d", num, latency, commits)
 	}
 }
@@ -29,26 +29,24 @@ func Test_Hotstuff2_Nodes_Latency(t *testing.T) {
 	numNodes := []int{2, 3, 4, 8, 12, 16, 20, 24}
 
 	for _, num := range numNodes {
-		commits, latency := runHotstuff(t, num, z.WithHotstuffUseTwoChain(true), z.WithHotstuffNetworkDelay(20 * time.Millisecond))
-		t.Logf("nodes: %d, latency: %s, commits: %d", num, latency, commits)
+		commits, latency := runHotstuff(t, num, z.WithHotstuffUseTwoChain(true), z.WithHotstuffNetworkDelay(50 * time.Millisecond))
+		t.Logf("nodes: %d, latency: %s, commits: %d cps:%f", num, latency, commits, float32(commits) / 15)
 	}
 }
 
 func Test_Hotstuff_Throughput_Latency(t *testing.T) {
-	throughput := []time.Duration{500 * time.Millisecond, 200 * time.Millisecond, 50 * time.Millisecond, 20 * time.Millisecond, 10 * time.Millisecond, 2 * time.Millisecond, 0}
-
+	throughput := []time.Duration{1280 * time.Millisecond,640 * time.Millisecond,320 * time.Millisecond, 160 * time.Millisecond, 80 * time.Millisecond,40 * time.Millisecond , 20 * time.Millisecond, 10 * time.Millisecond, 5 * time.Millisecond}
 	for _, thr := range throughput {
 		commits, latency := runHotstuff(t, 4, z.WithHotstuffNetworkDelay(thr))
-		t.Logf("delay: %s, latency: %s, clearedLatency: %s commits: %d", thr, latency, latency - 3 * thr, commits)
+		t.Logf("delay: %s, latency: %s, clearedLatency: %s commits: %d c/s: %f", thr, latency, latency - 3 * thr, commits, float32(commits) / 15)
 	}
 }
 
 func Test_Hotstuff2_Throughput_Latency(t *testing.T) {
-	throughput := []time.Duration{500 * time.Millisecond, 200 * time.Millisecond, 50 * time.Millisecond, 20 * time.Millisecond, 10 * time.Millisecond, 2 * time.Millisecond, 0}
-
+	throughput := []time.Duration{1280 * time.Millisecond,640 * time.Millisecond,320 * time.Millisecond, 160 * time.Millisecond, 80 * time.Millisecond,40 * time.Millisecond , 20 * time.Millisecond, 10 * time.Millisecond, 5 * time.Millisecond}
 	for _, thr := range throughput {
 		commits, latency := runHotstuff(t, 4, z.WithHotstuffNetworkDelay(thr), z.WithHotstuffUseTwoChain(true))
-		t.Logf("delay: %s, latency: %s, clearedLatency: %s commits: %d", thr, latency, latency - 2 * thr, commits)
+		t.Logf("delay: %s, latency: %s, clearedLatency: %s commits: %d c/s: %f", thr, latency, latency - 3 * thr, commits, float32(commits) / 15)
 	}
 }
 
@@ -62,7 +60,7 @@ func runHotstuff(t *testing.T, numNodes int, opts ...z.Option) (int, time.Durati
 	// For Performance tests use this channel
 	//transp := channel.NewTransport()
 
-	opts = append(opts, z.WithAntiEntropy(time.Minute), z.WithHotstuffMaxMessages(0), z.WithAutostart(false))
+	opts = append(opts, z.WithHotstuffMaxMessages(0), z.WithAutostart(false))
 
 	nodes := make([]z.TestNode, numNodes)
 	hotstuffConf := z.NewHotstuffTemplate(t, numNodes)
@@ -95,19 +93,10 @@ Testing 3: The system’s resilience to crash faults at various stages in the pr
 *********************************
 */
 
-//stop after 5 seconds, and keep running for another 10 seconds, but the committed bocks stop increasing
-//after the first node stops.
-/*
-Hotstuff_test.go:117: nodes crashed: 0, latency: 175.899854ms, clearedLatency: 25.899854ms, commits: 253
-Hotstuff_test.go:117: nodes crashed: 1, latency: 327.337671ms, clearedLatency: 177.337671ms, commits: 89
-Hotstuff_test.go:117: nodes crashed: 2, latency: 163.34875ms, clearedLatency: 13.34875ms, commits: 94
-*/
 func Test_Hotstuff_Nodes_Gradually_Crash(t *testing.T) {
-	//numNodes := 7
-	//crashNode := []int{0, 1, 2}
-	numNodes := 4
-	crashNode := []int{1}
-	delay := 50 * time.Millisecond
+	numNodes := 7
+	crashNode := []int{0, 1, 2}
+	delay := 100 * time.Millisecond
 
 	for _, num := range crashNode {
 		commits, latency := runHotstuffGraduallyCrash(t, numNodes, num, z.WithHotstuffNetworkDelay(delay))
@@ -124,7 +113,7 @@ func Test_Hotstuff_Nodes_Immediately_Crash(t *testing.T) {
 	numNodes := 7
 	crashNode := []int{0, 1, 2}
 
-	delay := 50 * time.Millisecond
+	delay := 100 * time.Millisecond
 
 	for _, num := range crashNode {
 		commits, latency := runHotstuffImmediatelyCrash(t, numNodes, num, z.WithHotstuffNetworkDelay(delay))
@@ -140,7 +129,7 @@ Hotstuff_test.go:150: nodes crashed: 2, latency: 117.44669ms, clearedLatency: 17
 func Test_Hotstuff_2chain_Nodes_Gradually_Crash(t *testing.T) {
 	numNodes := 7
 	crashNode := []int{0, 1, 2}
-	delay := 50 * time.Millisecond
+	delay := 100 * time.Millisecond
 
 	for _, num := range crashNode {
 		commits, latency := runHotstuffGraduallyCrash(t, numNodes, num,
@@ -159,7 +148,7 @@ func Test_Hotstuff_2chain_Nodes_Immediately_Crash(t *testing.T) {
 	numNodes := 7
 	crashNode := []int{0, 1, 2}
 
-	delay := 50 * time.Millisecond
+	delay := 100 * time.Millisecond
 
 	for _, num := range crashNode {
 		commits, latency := runHotstuffImmediatelyCrash(t, numNodes, num,
@@ -255,13 +244,15 @@ Testing 3: Performance in leader failure scenarios
 */ 
 func Test_Hotstuff_Throughput_Crashing_Node(t *testing.T) {
 	transp := udp.NewUDP()
-
-	numNodes := 4
+	numNodes := 7
+	numFaulty := (numNodes - 1) / 3
+	alreadyCrashed := 0
+	
 	nodes := make([]z.TestNode, numNodes)
 	hotstuffConf := z.NewHotstuffTemplate(t, numNodes)
 	for i := 0; i < numNodes; i++ {
 		nodes[i] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", i, hotstuffConf, z.WithAntiEntropy(time.Second), z.WithHotstuffMaxMessages(0),
-		z.WithAutostart(false), z.WithHotstuffViewTimeout(500*time.Millisecond))
+		z.WithAutostart(false), z.WithHotstuffViewTimeout(500*time.Millisecond), z.WithHotstuffNetworkDelay(100 * time.Millisecond))
 	}
 
 	for _, n1 := range nodes {
@@ -274,14 +265,21 @@ func Test_Hotstuff_Throughput_Crashing_Node(t *testing.T) {
 	}
 
 	startTime := time.Now()
-	time.Sleep(30 * time.Second)
-	nodes[len(nodes)-1].Stop()
-	timeOfStop := time.Now()
+	time.Sleep(10 * time.Second)
 
-	println("stopping on:", timeOfStop.String())
+	crashingTimes := []time.Time{}
+
+	for alreadyCrashed < numFaulty {
+		nodes[len(nodes)-alreadyCrashed-1].Stop()
+		
+		crashingTimes = append(crashingTimes, time.Now())
+		
+		// println("stopping on:", timeOfStop.String())
+		time.Sleep(10 * time.Second)
+		alreadyCrashed++
+	}
 
 
-	time.Sleep(30 * time.Second)
 
 	for _, n := range nodes {
 		n.Stop()
@@ -290,17 +288,18 @@ func Test_Hotstuff_Throughput_Crashing_Node(t *testing.T) {
 
 	currentInterval := startTime
 	intervalDuration := time.Second
-	for i := 0; i < 60;i++ {
+	for i := 0; i < 10 + 10 * numFaulty;i++ {
 		thr := getThroughputPerInterval(start, duration, currentInterval, intervalDuration)
 		nextInterval := currentInterval.Add(intervalDuration)
-		if currentInterval.Before(timeOfStop) && timeOfStop.Before(nextInterval) {
-			print("| ")
+		for _, cTime := range crashingTimes {
+			if currentInterval.Before(cTime) && cTime.Before(nextInterval) {
+				print("| ")
+			}
 		}
+		
 		currentInterval = currentInterval.Add(intervalDuration)
 		print(thr, " ")
 	}
-
-
 }
 
 
