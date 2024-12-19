@@ -437,8 +437,6 @@ func Test_Hotstuff_Integration_Consensus_CrashFault(t *testing.T) {
 		if minLen == 0 || minLen > len(blocks) {
 			minLen = len(blocks)
 		}
-		println("node:", ind, " has commited blocks of length:", len(blocks))
-
 	}
 	lastHash := hs.Hash{}
 	for ind, node := range nodes {
@@ -457,16 +455,17 @@ func Test_Hotstuff_Integration_Consensus_CrashFault(t *testing.T) {
 	}
 }
 
-// TODO simon: sane logs
 func Test_Hotstuff_Node_Churn(t *testing.T) {
-	commits, latency := runHotstuffNodeChurn_1nodeLeavesAndReenters(t)
-	// t.Logf("number of commits: %v, "", commits, latency)
-	commits, latency = runHotstuffNodeChurn_2nodesLeaveAndReenter(t)
-	println(commits, latency)
+	runHotstuffNodeChurn_1nodeLeavesAndReenters(t)
+	runHotstuffNodeChurn_2nodesLeaveAndReenter(t)
 }
 
-// TODO simon: doc
-func runHotstuffNodeChurn_1nodeLeavesAndReenters(t *testing.T) (int, time.Duration) {
+// We have 4 nodes in the network.
+// They run for 10 seconds and should commit at least 10 blocks. (actual number exceeds 10 commits by far)
+// One node stops. And reenters after 2 seconds.
+// During this 2 seconds the blocks should commit at least 1 block. Hotstuff can still proceed.
+// In the 10 seconds after node reentered, the nodes should commit at least 10 blocks. (actual number exceeds 10 by far)
+func runHotstuffNodeChurn_1nodeLeavesAndReenters(t *testing.T) {
 	transp := udp.NewUDP()
 	goodTime := time.Second * 10
 	churnTime := time.Second * 2
@@ -494,39 +493,44 @@ func runHotstuffNodeChurn_1nodeLeavesAndReenters(t *testing.T) (int, time.Durati
 	time.Sleep(goodTime)
 
 	newCommits := len(nodes[len(nodes)-1].GetCommittedBlocks())
-	println(0, "churn nodes,", goodTime, "millis delay,", newCommits-prevCommits, "committed blocks")
+	t.Logf("running nodes: 4, stopped nodes: 0, committed blocks: %v [in last %v seconds]", newCommits-prevCommits, goodTime.Seconds())
 	require.Greater(t, newCommits-prevCommits, 0)
 	prevCommits = newCommits
 
 	// pause
 	nodes[0].Stop()
-	println("pause churned")
 	time.Sleep(churnTime)
 
 	newCommits = len(nodes[len(nodes)-1].GetCommittedBlocks())
-	println("1 churn nodes,", churnTime, "millis delay,", newCommits-prevCommits, "committed blocks")
+	t.Logf("running nodes: 3, stopped nodes: 1, committed blocks: %v [in last %v seconds]", newCommits-prevCommits, churnTime.Seconds())
 	require.Greater(t, newCommits-prevCommits, 0)
 	prevCommits = newCommits
 
 	// resume
 	err := nodes[0].Start()
-	println(err)
+	if err != nil {
+		t.Log(err)
+	}
 
-	println("start churned")
 	time.Sleep(goodTime)
 
 	newCommits = len(nodes[len(nodes)-1].GetCommittedBlocks())
 	require.Greater(t, newCommits-prevCommits, 0)
-	println(0, "churn nodes,", goodTime, "millis delay,", newCommits-prevCommits, "committed blocks")
+	t.Logf("running nodes: 4, stopped nodes: 0, committed blocks: %v [in last %v seconds]", newCommits-prevCommits, goodTime.Seconds())
 
 	for _, n := range nodes {
 		n.Stop()
 	}
-
-	return len(nodes[0].GetCommittedBlocks()), nodes[0].GetMeanLatency()
 }
 
-// TODO simon: doc
+// There are 4 nodes in the network.
+// They run for 10 seconds and should commit at least 10 blocks. (actual number exceeds 10 commits by far)
+// One node stops.
+// In the following 2 seconds at least 1 block must be committed (hotstuff is still proceeding)
+// Another node stops.
+// In the following 2 seconds no block can be committed (no quorum (2f-1) of nodes running)
+// Both nodes restart again.
+// In the following 10 seconds the nodes should commit at least 10 blocks. (actual number exceeds 10 by far)
 func runHotstuffNodeChurn_2nodesLeaveAndReenter(t *testing.T) (int, time.Duration) {
 	transp := udp.NewUDP()
 	goodTime := time.Second * 10
@@ -555,16 +559,15 @@ func runHotstuffNodeChurn_2nodesLeaveAndReenter(t *testing.T) (int, time.Duratio
 	time.Sleep(goodTime)
 
 	newCommits := len(nodes[len(nodes)-1].GetCommittedBlocks())
-	println(0, "churn nodes,", goodTime, "millis delay,", newCommits-prevCommits, "committed blocks")
+	t.Logf("running nodes: 4, stopped nodes: 0, committed blocks: %v [in last %v seconds]", newCommits-prevCommits, goodTime.Seconds())
 	require.Greater(t, newCommits-prevCommits, 10)
 	prevCommits = newCommits
 
 	// pause node 1
 	nodes[0].Stop()
-	println("pause churned")
 	time.Sleep(churnTime)
 	newCommits = len(nodes[len(nodes)-1].GetCommittedBlocks())
-	println("1 churn nodes,", churnTime, "millis delay,", newCommits-prevCommits, "committed blocks")
+	t.Logf("running nodes: 3, stopped nodes: 1, committed blocks: %v [in last %v seconds]", newCommits-prevCommits, churnTime.Seconds())
 	require.Greater(t, newCommits-prevCommits, 0)
 	prevCommits = newCommits
 
@@ -572,29 +575,27 @@ func runHotstuffNodeChurn_2nodesLeaveAndReenter(t *testing.T) (int, time.Duratio
 	nodes[1].Stop()
 	time.Sleep(time.Millisecond * 100) // wait for node to stop
 	prevCommits = len(nodes[len(nodes)-1].GetCommittedBlocks())
-	println("pause churned")
 	time.Sleep(churnTime)
 	newCommits = len(nodes[len(nodes)-1].GetCommittedBlocks())
-	println("1 churn nodes,", churnTime, "millis delay,", newCommits-prevCommits, "committed blocks")
+	t.Logf("running nodes: 2, stopped nodes: 2, committed blocks: %v [in last %v seconds]", newCommits-prevCommits, churnTime.Seconds())
 	require.Equal(t, newCommits-prevCommits, 0)
 	prevCommits = newCommits
 
 	// resume both nodes
 	err := nodes[0].Start()
 	if err != nil {
-		println(err)
+		t.Log(err)
 	}
 	err = nodes[1].Start()
 	if err != nil {
-		println(err)
+		t.Log(err)
 	}
 
-	println("start churned")
 	time.Sleep(goodTime)
 
 	newCommits = len(nodes[len(nodes)-1].GetCommittedBlocks())
 	require.Greater(t, newCommits-prevCommits, 0)
-	println(0, "churn nodes,", goodTime, "millis delay,", newCommits-prevCommits, "committed blocks")
+	t.Logf("running nodes: 4, stopped nodes: 0, committed blocks: %v [in last %v seconds]", newCommits-prevCommits, goodTime.Seconds())
 
 	for _, n := range nodes {
 		n.Stop()
@@ -603,17 +604,17 @@ func runHotstuffNodeChurn_2nodesLeaveAndReenter(t *testing.T) (int, time.Duratio
 	return len(nodes[0].GetCommittedBlocks()), nodes[0].GetMeanLatency()
 }
 
-// TODO simon: sane logs
 func Test_Hotstuff_Byzantine(t *testing.T) {
-	// t.Logf("number of commits: %v, "", commits, latency)
-	commits, latency := runHotstuffByzantine_1nodeDoesNotPropose(t)
-	println(commits, latency)
-
-	commits, latency = runHotstuffByzantine_1nodeIsForking(t)
-	println(commits, latency)
+	runHotstuffByzantine_1nodeDoesNotPropose(t)
+	runHotstuffByzantine_1nodeIsForking(t)
 }
 
-// TODO simon: doc
+// There are 4 nodes in the network.
+// One of them is byzantine and does never propose.
+// Hotstuff still needs to make progress.
+// Max proposals for the nodes is set to 2.
+// By the end of the test, a node must have 3 committed blocks.
+// Reason: 3 * 2 valid proposals (minus 3, because this is 3-chain hotstuff)
 func runHotstuffByzantine_1nodeDoesNotPropose(t *testing.T) (int, time.Duration) {
 	transp := udp.NewUDP()
 	numNodes := 4
@@ -623,13 +624,13 @@ func runHotstuffByzantine_1nodeDoesNotPropose(t *testing.T) (int, time.Duration)
 	for i := 0; i < numNodes-1; i++ {
 		nodes[i] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", i, hotstuffConf,
 			z.WithAntiEntropy(time.Second), z.WithAutostart(false), z.WithHotstuffMaxMessages(2),
-			z.WithHotstuffViewTimeout(500*time.Millisecond), z.WithHotstuffNetworkDelay(time.Millisecond*100))
+			z.WithHotstuffViewTimeout(500*time.Millisecond))
 	}
 
 	// byzantine node
 	nodes[3] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", 3, hotstuffConf,
 		z.WithAntiEntropy(time.Second), z.WithAutostart(false), z.WithHotstuffViewTimeout(500*time.Millisecond),
-		z.WithHotstuffNetworkDelay(time.Millisecond*100), z.WithKeepQuiet(true))
+		z.WithHotstuffMaxMessages(2), z.WithKeepQuiet(true))
 
 	for _, n1 := range nodes {
 		for _, n2 := range nodes {
@@ -647,12 +648,16 @@ func runHotstuffByzantine_1nodeDoesNotPropose(t *testing.T) (int, time.Duration)
 		n.Stop()
 	}
 
-	// TODO simon: move to doc
-	// max (3 * 2) - 3 (3-chain) {node 3 does not propose}
 	require.Equal(t, 3, len(nodes[0].GetCommittedBlocks()))
 	return len(nodes[0].GetCommittedBlocks()), nodes[0].GetMeanLatency()
 }
 
+// There are 4 nodes in the network.
+// One of them is byzantine and proposes always a fork. (Hash of parent of parent)
+// Hotstuff still needs to make progress.
+// Max proposals for the nodes is set to 2.
+// By the end of the test, hotstuff a node must have 3 committed blocks.
+// Reason: 3 * 2 valid proposals (minus 3, because this is 3-chain hotstuff)
 func runHotstuffByzantine_1nodeIsForking(t *testing.T) (int, time.Duration) {
 	transp := udp.NewUDP()
 	numNodes := 4
@@ -662,13 +667,13 @@ func runHotstuffByzantine_1nodeIsForking(t *testing.T) (int, time.Duration) {
 	for i := 0; i < numNodes-1; i++ {
 		nodes[i] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", i, hotstuffConf,
 			z.WithAntiEntropy(time.Second), z.WithAutostart(false), z.WithHotstuffMaxMessages(2),
-			z.WithHotstuffViewTimeout(500*time.Millisecond), z.WithHotstuffNetworkDelay(time.Millisecond*100))
+			z.WithHotstuffViewTimeout(500*time.Millisecond))
 	}
 
 	// byzantine node
 	nodes[3] = z.NewHotstuffTestNode(t, impl.NewPeer, transp, "127.0.0.1:0", 3, hotstuffConf,
 		z.WithAntiEntropy(time.Second), z.WithAutostart(false), z.WithHotstuffViewTimeout(500*time.Millisecond),
-		z.WithHotstuffNetworkDelay(time.Millisecond*100), z.WithTryFork(true), z.WithHotstuffMaxMessages(2))
+		z.WithTryFork(true), z.WithHotstuffMaxMessages(2))
 
 	for _, n1 := range nodes {
 		for _, n2 := range nodes {
@@ -686,8 +691,6 @@ func runHotstuffByzantine_1nodeIsForking(t *testing.T) (int, time.Duration) {
 		n.Stop()
 	}
 
-	// TODO simon: move to doc
-	// max (3 * 2) - 3 (3-chain) {node 3 does only propose forks}
 	require.Equal(t, 3, len(nodes[0].GetCommittedBlocks()))
 	return len(nodes[0].GetCommittedBlocks()), nodes[0].GetMeanLatency()
 }

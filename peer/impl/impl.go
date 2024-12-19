@@ -892,7 +892,7 @@ func (n *node) antiEntropyFunc() {
 		return
 	}
 	_, err := n.SendStatusToRandomNeighbour("...")
-	for !n.stopRequested {
+	for !n.getStopRequested() {
 		if err != nil {
 			n.log.Warn().Msgf("error sending local status: %v", err)
 		}
@@ -907,7 +907,7 @@ func (n *node) heartbeatFunc() {
 		return
 	}
 
-	for !n.stopRequested {
+	for !n.getStopRequested() {
 		heartbeatTransport, errMarshal := n.conf.MessageRegistry.MarshalMessage(&types.EmptyMessage{})
 		if errMarshal != nil {
 			n.log.Error().Msgf("error marshalling heartbeat: %v", errMarshal)

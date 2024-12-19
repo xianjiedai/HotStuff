@@ -126,7 +126,6 @@ func (hot *Hotstuff) CommittedBlock() *hs.Block {
 	return hot.bExec
 }
 
-
 // Propose creates a new proposal.
 func (n *node) Propose(cert hs.SyncInfo) error {
 	hot := n.hotstuff
@@ -159,7 +158,7 @@ func (n *node) Propose(cert hs.SyncInfo) error {
 		// We dont do anything to simulate Byzantine behaviour
 		return nil
 
-	}else if hot.conf.TryFork {
+	} else if hot.conf.TryFork {
 		// Try to propose the new message with the wrong parent to simulate Byzantine behaviour
 		parent, ok := hot.blockChain.LocalGet(qc.BlockHash())
 		if !ok {
@@ -450,7 +449,6 @@ type Rules interface {
 	Init(log zerolog.Logger, blkChain hs.BlockChain, synchronizer *Synchronizer)
 }
 
-
 type ChainedHotStuff struct {
 	blockChain      hs.BlockChain
 	synchronizer    *Synchronizer
@@ -513,7 +511,7 @@ func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
 			return nil
 		}
 
-		if block.Parent() == block1.Hash() && block1.Parent() == block2.Hash() && block2.Parent() == block3.Hash(){
+		if block.Parent() == block1.Hash() && block1.Parent() == block2.Hash() && block2.Parent() == block3.Hash() {
 			// ch.log.Debug().Msgf("DECIDE: %v", block3)
 			return block3
 		}
