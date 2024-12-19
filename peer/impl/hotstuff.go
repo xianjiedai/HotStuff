@@ -69,6 +69,9 @@ func (n *node) GetMeanLatency() time.Duration {
 	return n.hotstuff.blockChain.GetMeanLatency()
 }
 
+func (n *node) GetAllLatencies() (map[hs.Hash]time.Time, map[hs.Hash]time.Duration) {
+	return n.hotstuff.blockChain.GetAllLatencies()
+}
 // ------------------------ PUBLIC INTERFACE -------------------------------------------
 
 func hotstuffNew(node *node) *Hotstuff {
