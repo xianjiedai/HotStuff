@@ -511,7 +511,7 @@ func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
 			return nil
 		}
 
-		if block.Parent() == block1.Hash() && block1.Parent() == block2.Hash() && block2.Parent() == block3.Hash() {
+		if block1.Parent() == block2.Hash() && block2.Parent() == block3.Hash() {
 			// ch.log.Debug().Msgf("DECIDE: %v", block3)
 			return block3
 		}
