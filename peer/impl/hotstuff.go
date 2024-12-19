@@ -69,10 +69,6 @@ func (n *node) GetMeanLatency() time.Duration {
 	return n.hotstuff.blockChain.GetMeanLatency()
 }
 
-func (n *node) GetAllLatencies() (map[hs.Hash]time.Time, map[hs.Hash]time.Duration) {
-	return n.hotstuff.blockChain.GetAllLatencies()
-}
-
 // ------------------------ PUBLIC INTERFACE -------------------------------------------
 
 func hotstuffNew(node *node) *Hotstuff {
@@ -162,7 +158,7 @@ func (n *node) Propose(cert hs.SyncInfo) error {
 	if hot.conf.KeepQuiet {
 		// We dont do anything to simulate Byzantine behaviour
 		return nil
-		
+
 	}else if hot.conf.TryFork {
 		// Try to propose the new message with the wrong parent to simulate Byzantine behaviour
 		parent, ok := hot.blockChain.LocalGet(qc.BlockHash())
@@ -518,7 +514,7 @@ func (ch *ChainedHotStuff) CommitRule(block *hs.Block) *hs.Block {
 			return nil
 		}
 
-		if block1.Parent() == block2.Hash() && block2.Parent() == block3.Hash() {
+		if block.Parent() == block1.Hash() && block1.Parent() == block2.Hash() && block2.Parent() == block3.Hash(){
 			// ch.log.Debug().Msgf("DECIDE: %v", block3)
 			return block3
 		}
