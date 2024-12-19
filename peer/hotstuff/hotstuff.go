@@ -151,6 +151,9 @@ func (store *Store) Extends(block, target *Block) bool {
 func (store *Store) Commit(block *Block) error {
 	store.Lock()
 	defer store.Unlock()
+	if block.Hash() == GetGenesis().Hash() {
+		return nil
+	}
 	lastTime, ok := store.uncommittedBlocks[block.Hash()]
 	if !ok {
 		return xerrors.Errorf("Block to commit with hash %v is not yet in blockchain", block.Hash())
@@ -178,7 +181,7 @@ func (store *Store) GetCommittedBlocks() []Block {
 
 	committedBlocks := make([]Block, len(store.committedBlocks))
 	currentBlock := store.lastCommited
-	for ind := len(store.committedBlocks) - 1; ind >= 0 && currentBlock != nil; ind-- {
+	for ind := len(store.committedBlocks) - 1; ind >= 0 && currentBlock.hash != GetGenesis().Hash(); ind-- {
 		committedBlocks[ind] = *currentBlock
 		currentBlock = store.chain[currentBlock.QuorumCert().hash]
 	}

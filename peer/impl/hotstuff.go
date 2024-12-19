@@ -166,14 +166,13 @@ func (n *node) Propose(cert hs.SyncInfo) error {
 		// Try to propose the new message with the wrong parent to simulate Byzantine behaviour
 		parent, ok := hot.blockChain.LocalGet(qc.BlockHash())
 		if !ok {
-			// if we dont find a parent we do nothing
 			return nil
 		}
 		proposal = hs.ProposeMsg{
 			ID: hot.conf.ID,
 			Block: hs.NewBlock(
 				parent.Parent(),
-				qc,
+				parent.QuorumCert(),
 				cmd,
 				hot.synchronizer.View(),
 				hot.conf.ID,
