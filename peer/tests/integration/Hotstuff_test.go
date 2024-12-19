@@ -607,6 +607,8 @@ func runHotstuffNodeChurn_2nodesLeaveAndReenter(t *testing.T) (int, time.Duratio
 func Test_Hotstuff_Byzantine(t *testing.T) {
 	// t.Logf("number of commits: %v, "", commits, latency)
 	commits, latency := runHotstuffByzantine_1nodeDoesNotPropose(t)
+	println(commits, latency)
+
 	commits, latency = runHotstuffByzantine_1nodeIsForking(t)
 	println(commits, latency)
 }
